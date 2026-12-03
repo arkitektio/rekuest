@@ -103,6 +103,11 @@ class RekuestAgent(BaseAgent):
         description="How many numbered frames may be sent and not yet acknowledged (JOURNAL_ACK) at a time. What is reported beyond it waits in the retained backlog, in order, and goes out as acknowledgements come in.",
     )
 
+    ack_drain_timeout: float = Field(
+        default=1.0,
+        description="Seconds teardown waits for the server to acknowledge its last frames, so the next run has none to re-send.",
+    )
+
     after_registration: Callable[[], Awaitable[None]] | None = Field(
         default=None,
         exclude=True,
@@ -129,6 +134,8 @@ class RekuestAgent(BaseAgent):
     _unsent: "deque[RetainedKey]" = PrivateAttr(default_factory=deque)
     """The retained frames still waiting for room in the window, in the order they go out."""
     _store: RetainedFrames | None = PrivateAttr(default=None)
+    _acks_heard: bool = PrivateAttr(default=False)
+    """A ``JournalAck`` came in: this server acknowledges, so teardown may wait for one."""
     _state_store: PersistedStates | None = PrivateAttr(default=None)
     """Only when a state opts in with ``persist=``."""
     _state_policies: dict[str, Any] = PrivateAttr(default_factory=dict)
@@ -199,16 +206,22 @@ class RekuestAgent(BaseAgent):
                     exc_info=True,
                 )
                 self._store = RetainedFrames(None, agent=self.name or "")
-            set_aside = self._store.set_aside()
-            if set_aside:
+            try:
+                moved, dump = self._store.move_aside()
+            except Exception:  # noqa: BLE001 — they stay unsent in the journal
                 logger.error(
-                    "%d unsent frames in %s were written by another version of the spec than "
-                    "this agent runs (%s). They are not sent: a server reads what this version "
-                    "speaks. They stay in the file.",
-                    set_aside,
-                    self.journal_path,
-                    current_spec_version(),
+                    "Could not move aside frames of another spec", exc_info=True
                 )
+            else:
+                if moved:
+                    logger.warning(
+                        "%d unsent frames from an earlier run were written by another spec "
+                        "major than this agent runs (%s); the server can't read them. Moved "
+                        "to %s, safe to delete.",
+                        moved,
+                        current_spec_version(),
+                        dump or "nowhere (in-memory journal)",
+                    )
             for stored in self._store.load():
                 try:
                     frame = _FRAME.validate_json(stored.frame)
@@ -322,6 +335,7 @@ class RekuestAgent(BaseAgent):
 
     def _journal_ack(self, session: str, pos: int) -> None:
         """Everything of ``session`` up to ``pos`` is projected by the server."""
+        self._acks_heard = True
         for key in [k for k in self._retained if k[0] == session and k[1] <= pos]:
             del self._retained[key]
             self._sent.discard(key)
@@ -755,6 +769,25 @@ class RekuestAgent(BaseAgent):
             if isinstance(message, messages.TERMINAL_REPORTS)
         ]
         return list(dict.fromkeys([*super().known_tasks(), *ended]))
+
+    async def _abefore_disconnect(self) -> None:
+        """Wait (bounded) for the acks of what teardown sent. The consumer is stopped by
+        now, so they are read here."""
+        if not self._retained or not self._acks_heard or not self.transport.connected:
+            return
+
+        async def drain() -> None:
+            async for message in self.transport.areceive():
+                # Anything else (a command) is unacknowledged, so the server re-sends it.
+                if isinstance(message, messages.JournalAck | messages.JournalNack):
+                    await self._aprocess_runtime_message(message)
+                if not self._retained:
+                    return
+
+        try:
+            await asyncio.wait_for(drain(), self.ack_drain_timeout)
+        except Exception:  # noqa: BLE001 — what is left is re-sent by the next run
+            logger.debug("Stopped waiting for the last acks", exc_info=True)
 
     async def atear_down(self) -> None:
         """Tear down, then close the store (what it holds is sent by the next run)."""

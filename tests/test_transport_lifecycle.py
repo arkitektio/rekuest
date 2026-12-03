@@ -316,11 +316,13 @@ async def test_a_busy_close_code_is_a_rejection_not_a_reconnect(
     """The backend closes with 4004 when another connection owns the agent.
 
     That is a decision, not a blip: reconnecting just gets the same answer, so the
-    transport must surface it instead of retrying forever behind the caller's back.
+    transport must surface it instead of retrying forever behind the caller's back
+    (past ``busy_grace``, which waits out a dead predecessor's lease).
     """
     transport = WebsocketAgentTransport(
         endpoint_url="ws://localhost:8000/agi",
         token_loader=_token,
+        busy_grace=0,
     )
     transport.set_transport_host(_Host(ConnectionPolicy(backoff=_NO_DELAY)))
 
@@ -332,6 +334,32 @@ async def test_a_busy_close_code_is_a_rejection_not_a_reconnect(
                 pass
 
         consumer = asyncio.create_task(consume())
+        await asyncio.sleep(0.05)
+        socket.drop(code=BUSY_CODE)
+
+        with pytest.raises(AgentIsAlreadyBusy):
+            await asyncio.wait_for(consumer, timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_a_busy_close_after_registering_is_not_waited_out(
+    socket: FakeSocket,
+) -> None:
+    """``busy_grace`` is for a dead predecessor at startup; once registered, a 4004 is a takeover."""
+    transport = WebsocketAgentTransport(
+        endpoint_url="ws://localhost:8000/agi", token_loader=_token
+    )
+    transport.set_transport_host(_Host(ConnectionPolicy(backoff=_NO_DELAY)))
+
+    async with transport as transport:
+        await transport.aconnect()
+
+        async def consume() -> None:
+            async for _ in transport.areceive():
+                pass
+
+        consumer = asyncio.create_task(consume())
+        socket.feed(messages.Init(agent="1"))
         await asyncio.sleep(0.05)
         socket.drop(code=BUSY_CODE)
 
@@ -352,6 +380,7 @@ async def test_a_second_aconnect_in_one_session_does_not_see_the_old_close(
     transport = WebsocketAgentTransport(
         endpoint_url="ws://localhost:8000/agi",
         token_loader=_token,
+        busy_grace=0,
     )
     transport.set_transport_host(_Host(ConnectionPolicy(backoff=_NO_DELAY)))
 

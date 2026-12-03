@@ -149,6 +149,9 @@ class WebsocketAgentTransport(AgentTransport):
     auto_connect: bool = True
     force: bool = False
     """If another connection is already registered for this agent, kick it and take over."""
+    busy_grace: float = 45.0
+    """Seconds a first registration retries 4004: a predecessor that died without closing
+    holds the agent until the server finds it stale (3 heartbeats, ~30 s)."""
     flush_timeout: float = 5.0
     """Maximum seconds to spend sending still-queued messages when disconnecting. Bounds
     the flush so a dead socket cannot hang teardown."""
@@ -233,6 +236,9 @@ class WebsocketAgentTransport(AgentTransport):
     until it has handled the server's ``Init`` -- when the host releases them."""
     _connection_task: Contextual[asyncio.Task[None]] = None
     _client: Contextual["websockets.ClientConnection"] = None
+    _heard: ContextBool = False
+    """An ``Init`` came since ``aconnect``: registered once, so a later 4004 means another
+    instance took over, not a dead predecessor."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -268,6 +274,7 @@ class WebsocketAgentTransport(AgentTransport):
             )
 
         self._closing = False
+        self._heard = False
         if self._connection_task is None or self._connection_task.done():
             # A previous connection task in this session ended by pushing its
             # ``CLOSED`` sentinel (or terminal failure). Nothing from that session
@@ -358,6 +365,8 @@ class WebsocketAgentTransport(AgentTransport):
             await self._arefuse_unreadable_assign(raw, e)
             return
         logger.debug(f"<<<< {payload}")
+        if isinstance(payload.message, messages.Init):
+            self._heard = True
 
         if isinstance(payload.message, messages.Heartbeat):
             await self.asend(messages.HeartbeatEvent())
@@ -437,6 +446,7 @@ class WebsocketAgentTransport(AgentTransport):
         """The connect/register/receive/retry loop itself."""
         assert self._in_queue is not None, "Should be entered"
         retry = 0
+        busy_since: float | None = None
 
         while True:
             if self._closing:
@@ -589,6 +599,18 @@ class WebsocketAgentTransport(AgentTransport):
                         >= self.connection_policy.reset_after
                     ):
                         retry = 0
+
+            except AgentIsAlreadyBusy:
+                busy_since = busy_since or time.monotonic()
+                if (
+                    self._closing
+                    or self._heard
+                    or time.monotonic() - busy_since > self.busy_grace
+                ):
+                    raise
+                logger.info("Another connection still holds this agent; retrying")
+                await asyncio.sleep(self.connection_policy.backoff.delay_for(0))
+                continue
 
             except CorrectableConnectionFail as e:
                 if self._closing:
@@ -794,9 +816,13 @@ class WebsocketAgentTransport(AgentTransport):
         task = self._connection_task
         if task is not None:
             # Closing the client makes the loop fall out on its own; only cancel if
-            # it ignores that, so a clean shutdown stays clean.
+            # it ignores that, so a clean shutdown stays clean. Not connected (a
+            # backoff sleep, a connect attempt): nothing to wait for.
             try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=self.flush_timeout)
+                await asyncio.wait_for(
+                    asyncio.shield(task),
+                    timeout=self.flush_timeout if client is not None else 0,
+                )
             except TimeoutError:
                 task.cancel()
                 try:

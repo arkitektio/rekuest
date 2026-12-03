@@ -8,6 +8,7 @@ The numbering itself (``pos``, ``task_step``, the task gate) is tested in arkite
 import asyncio
 import contextlib
 import json
+import sqlite3
 import time
 from pathlib import Path
 
@@ -544,21 +545,34 @@ async def test_a_command_that_cannot_be_handled_fails_its_task_and_is_acknowledg
     assert transport.of_type(messages.CommandAck)[-1].through == 1
 
 
-def test_frames_written_by_another_spec_version_are_set_aside_not_sent(
+def test_frames_of_another_spec_major_are_moved_aside_not_sent(
     tmp_path: Path,
 ) -> None:
-    """An agent upgraded to be let in must not be refused for what its old version left."""
+    """An agent upgraded to be let in must not be refused for what its old version left;
+    a minor upgrade still sends them."""
     from rekuest.agents.retention import RetainedFrames
 
     path = str(tmp_path / "journal.db")
     old = RetainedFrames(path, agent="a", spec_version="1.0.0")
     old.open_session("before", 1.0)
-    old.add("before", 1, "{}")
+    old.add("before", 1, "{'it''s'}")
     old.close()
+
+    minor = RetainedFrames(path, agent="a", spec_version="1.4.0")
+    assert [frame.session_id for frame in minor.load()] == ["before"]
+    minor.close()
 
     new = RetainedFrames(path, agent="a", spec_version="2.0.0")
     new.open_session("now", 2.0)
     new.add("now", 1, "{}")
     assert [(frame.session_id, frame.pos) for frame in new.load()] == [("now", 1)]
-    assert new.set_aside() == 1
+    moved, dump = new.move_aside()
+    assert moved == 1 and dump is not None
+    assert new.move_aside() == (0, None)
     new.close()
+
+    restored = sqlite3.connect(path)
+    restored.executescript(dump.read_text())
+    assert restored.execute(
+        "SELECT frame FROM journal WHERE session_id = 'before'"
+    ).fetchone() == ("{'it''s'}",)

@@ -141,7 +141,10 @@ for the distributed agent (`rekuest.agents.agent.RekuestAgent`):
 - A gap is refused: `JOURNAL_NACK {journal_session, expected}` is answered by sending again
   from `expected`. A position the agent no longer holds is given up by saying so, once:
   `JOURNAL_SKIP {session, first, last}`. Nothing else passes a position over.
-- Frames retained by another spec version are set aside: not sent, logged, left in the file.
+- Frames retained by another spec major are not sent: they are dumped to
+  `journal-set-aside/<agent>-<time>.sql` beside the journal and dropped from it.
+- Teardown waits up to `ack_drain_timeout` (1 s) for the acks of its last frames, so a clean
+  stop leaves nothing to re-send.
 - The other direction is numbered too. A command from the server (`ASSIGN`, the controls,
   the answer to a request, a child's `…_EVENT`) carries `pos`; the agent hands it on once
   per position and answers `COMMAND_ACK {through}`. For an `ASSIGN` that acknowledgement is

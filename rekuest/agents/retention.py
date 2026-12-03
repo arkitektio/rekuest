@@ -14,15 +14,14 @@ A small SQLite file (stdlib ``sqlite3``) with the same two tables the Rust agent
 Rows are scoped by ``agent`` (the agent's name), so apps sharing a working directory
 never send each other's frames. An acked frame is deleted at once.
 
-A session also records the spec version that wrote it. Frames written by another version
-are not sent: a server reads what the agent's current version speaks, and frames it
-cannot read would be refused for good, on every start, by an agent that was upgraded
-precisely to be let in. They stay in the file, and :meth:`RetainedFrames.set_aside` says
-how many there are.
+A session also records the spec version that wrote it. Frames of another spec major are
+not sent (the server would refuse them on every start); :meth:`RetainedFrames.move_aside`
+dumps them to a ``.sql`` file beside the journal and drops them.
 """
 
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -40,6 +39,11 @@ DEFAULT_JOURNAL_PATH = os.path.join(".arkitekt", "rekuest_journal.db")
 def default_journal_path() -> str:
     """``$REKUEST_JOURNAL_PATH``, else ``.arkitekt/rekuest_journal.db``."""
     return os.environ.get(JOURNAL_PATH_ENV) or DEFAULT_JOURNAL_PATH
+
+
+def spec_major(version: str | None) -> str | None:
+    """``"14.2.0"`` -> ``"14"``; a minor never changes the wire."""
+    return None if version is None else re.split(r"[.+]", version, maxsplit=1)[0]
 
 
 @dataclass(frozen=True)
@@ -156,28 +160,84 @@ class RetainedFrames:
                 (self.agent, keep or ""),
             )
 
-    def set_aside(self) -> int:
-        """How many retained frames were written by another spec version than this
-        process's, and so are not sent."""
+    def _foreign(self) -> dict[str, str | None]:
+        """Sessions with frames written by another spec major, and the version that wrote them."""
         if self.spec_version is None:
-            return 0
+            return {}
+        rows = self._db.execute(
+            """
+            SELECT DISTINCT j.session_id, s.spec_version FROM journal j
+            LEFT JOIN journal_sync s
+            ON s.agent = j.agent AND s.session_id = j.session_id
+            WHERE j.agent = ?
+            """,
+            (self.agent,),
+        ).fetchall()
+        mine = spec_major(self.spec_version)
+        return {sid: version for sid, version in rows if spec_major(version) != mine}
+
+    def move_aside(self) -> tuple[int, Path | None]:
+        """Dump frames of another spec major to a ``.sql`` file beside the journal, then
+        drop them. Returns how many and the file."""
         with self._lock:
-            (count,) = self._db.execute(
-                """
-                SELECT COUNT(*) FROM journal j
-                LEFT JOIN journal_sync s
-                ON s.agent = j.agent AND s.session_id = j.session_id
-                WHERE j.agent = ? AND j.pos > COALESCE(s.acked_pos, 0)
-                AND s.spec_version IS NOT ?
-                """,
-                (self.agent, self.spec_version),
-            ).fetchone()
-        return int(count)
+            foreign = self._foreign()
+            if not foreign:
+                return 0, None
+            marks = ",".join("?" * len(foreign))
+            scope = (self.agent, *foreign)
+            sync = self._db.execute(
+                f"SELECT quote(agent), quote(session_id), quote(created_at), quote(acked_pos), "
+                f"quote(spec_version) FROM journal_sync WHERE agent = ? AND session_id IN ({marks})",
+                scope,
+            ).fetchall()
+            frames = self._db.execute(
+                f"SELECT quote(agent), quote(session_id), quote(pos), quote(frame) FROM journal "
+                f"WHERE agent = ? AND session_id IN ({marks}) ORDER BY session_id, pos",
+                scope,
+            ).fetchall()
+            target = None
+            if self.path is not None and self.path != ":memory:":
+                written = ", ".join(sorted({str(v) for v in foreign.values()}))
+                folder = Path(self.path).parent / "journal-set-aside"
+                folder.mkdir(parents=True, exist_ok=True)
+                name = re.sub(r"[^\w.-]", "_", self.agent) or "agent"
+                target = folder / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.sql"
+                lines = [
+                    (
+                        f"-- {len(frames)} unsent frames of agent {self.agent!r}, written by "
+                        f"spec {written}; spec {self.spec_version} does not send them. "
+                        "Safe to delete."
+                    ),
+                    f"-- Restore: sqlite3 {self.path} < {target}",
+                    *(
+                        f"INSERT OR IGNORE INTO journal_sync (agent, session_id, created_at, "
+                        f"acked_pos, spec_version) VALUES ({', '.join(row)});"
+                        for row in sync
+                    ),
+                    *(
+                        f"INSERT OR IGNORE INTO journal (agent, session_id, pos, frame) "
+                        f"VALUES ({', '.join(row)});"
+                        for row in frames
+                    ),
+                ]
+                # Written before the delete: a failed write keeps the frames.
+                target.write_text("\n".join(lines) + "\n")
+            with self._db:
+                self._db.execute(
+                    f"DELETE FROM journal WHERE agent = ? AND session_id IN ({marks})",
+                    scope,
+                )
+                self._db.execute(
+                    f"DELETE FROM journal_sync WHERE agent = ? AND session_id IN ({marks})",
+                    scope,
+                )
+        return len(frames), target
 
     def load(self) -> Iterator[StoredFrame]:
-        """Every retained frame this process's spec version wrote, in ``(session created,
-        pos)`` order."""
+        """Every retained frame of this process's spec major, in ``(session created, pos)``
+        order."""
         with self._lock:
+            foreign = self._foreign()
             rows = self._db.execute(
                 """
                 SELECT j.session_id, COALESCE(s.created_at, 0), j.pos, j.frame
@@ -185,13 +245,13 @@ class RetainedFrames:
                 LEFT JOIN journal_sync s
                 ON s.agent = j.agent AND s.session_id = j.session_id
                 WHERE j.agent = ? AND j.pos > COALESCE(s.acked_pos, 0)
-                AND (? IS NULL OR s.spec_version IS ?)
                 ORDER BY COALESCE(s.created_at, 0), j.session_id, j.pos
                 """,
-                (self.agent, self.spec_version, self.spec_version),
+                (self.agent,),
             ).fetchall()
         for session_id, created_at, pos, frame in rows:
-            yield StoredFrame(session_id, float(created_at), int(pos), frame)
+            if session_id not in foreign:
+                yield StoredFrame(session_id, float(created_at), int(pos), frame)
 
     def close(self) -> None:
         with self._lock:
@@ -204,4 +264,5 @@ __all__ = [
     "RetainedFrames",
     "StoredFrame",
     "default_journal_path",
+    "spec_major",
 ]
