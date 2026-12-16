@@ -505,7 +505,6 @@ class DependencyTreeInput(BaseModel):
     """An assign's dependencies, to resolve without assigning."""
     implementation: ID = Field(description='The implementation an assign would target.')
     dependencies: tuple[ResolvedDependencyInput, ...] | None = Field(default=None, description='The overwrites the assign would carry.')
-    slot_bindings: tuple['SlotBindingInput', ...] | None = Field(validation_alias=AliasChoices('slot_bindings', 'slotBindings'), serialization_alias='slotBindings', default=None, description='The slots it would carry for its slot params.')
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class EditBlokInput(BaseModel):
@@ -802,12 +801,6 @@ class ShortcutOrderPinned(BaseModel):
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 ShortcutOrder = ShortcutOrderName | ShortcutOrderAssignable | ShortcutOrderPinned
 
-class SlotBindingInput(BaseModel):
-    """The slot picked for a slot param."""
-    key: str = Field(description='The slot param')
-    slot: ID = Field(description="The slot's id")
-    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
-
 class StrFilterLookup(BaseModel):
     """No documentation"""
     exact: str | None = None
@@ -896,7 +889,6 @@ CatalogChildPortInput.model_rebuild()
 CatalogComponentInput.model_rebuild()
 CatalogOperationInput.model_rebuild()
 CreateShortcutInput.model_rebuild()
-DependencyTreeInput.model_rebuild()
 ImplementationActionFilter.model_rebuild()
 ImplementationAgentFilter.model_rebuild()
 ImplementationFilter.model_rebuild()

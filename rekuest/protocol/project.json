@@ -134,7 +134,6 @@
                         "RouteDeclarationInput",
                         "SearchAssignWidgetInput",
                         "SlotDemandInput",
-                        "SlotParamInput",
                         "SliderAssignWidgetInput",
                         "StateAccessorInput",
                         "StateChoiceAssignWidgetInput",
