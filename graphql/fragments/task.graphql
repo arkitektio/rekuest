@@ -17,6 +17,10 @@ fragment Task on Task {
   }
   reference
   updatedAt
+  notBefore
+  durationSeconds
+  remindBeforeSeconds
+  remindedAt
 }
 
 fragment TaskEvent on TaskEvent {

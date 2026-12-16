@@ -1,4 +1,0 @@
-fragment Dashboard on Dashboard {
-  id
-  name
-}

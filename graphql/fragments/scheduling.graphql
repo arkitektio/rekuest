@@ -1,0 +1,32 @@
+# What a task occupies for its time (a setup): scheduling, not enforcement.
+fragment Booking on Booking {
+  id
+  identifier
+  object
+  start
+  end
+  task {
+    id
+  }
+  clashes {
+    id
+    task {
+      id
+    }
+  }
+}
+
+# What a signal about the task's argument or booked thing does to the task.
+fragment TaskTrigger on TaskTrigger {
+  id
+  kind
+  identifier
+  about
+  conditions
+  reaction
+  createdAt
+  lastFiredAt
+  task {
+    id
+  }
+}

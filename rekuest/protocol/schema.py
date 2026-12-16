@@ -46,6 +46,7 @@ class AgentKind(str, Enum):
     """No documentation"""
     WEBSOCKET = 'WEBSOCKET'
     WEBHOOK = 'WEBHOOK'
+    HUMAN = 'HUMAN'
     __str__ = str.__str__
 
 class AssignWidgetKind(str, Enum):
@@ -133,7 +134,7 @@ class LogLevel(str, Enum):
     __str__ = str.__str__
 
 class MaterializationScope(str, Enum):
-    """Where a materialization lives: DASHBOARD ones are listed and placed on dashboards; a MESSAGE one belongs to the message it was made for, a TASK one to the task that showed it (to ask or to inform). Neither is listed; each is reached by its id."""
+    """Where a materialization lives: DASHBOARD ones are listed (a user made them; the name is historical); a MESSAGE one belongs to the message it was made for, a TASK one to the task that showed it (to ask or to inform). Neither is listed; each is reached by its id."""
     DASHBOARD = 'DASHBOARD'
     MESSAGE = 'MESSAGE'
     TASK = 'TASK'
@@ -162,6 +163,19 @@ class ReturnWidgetKind(str, Enum):
     CUSTOM = 'CUSTOM'
     __str__ = str.__str__
 
+class SchedulePolicy(str, Enum):
+    """What an assign does when what it books is taken. NOW_ONLY: refuse a task that should run now. ALLOW_SCHEDULE: schedule it at the first time everything it books is free. A task scheduled for later is never refused for a clash."""
+    NOW_ONLY = 'NOW_ONLY'
+    ALLOW_SCHEDULE = 'ALLOW_SCHEDULE'
+    __str__ = str.__str__
+
+class SignalKind(str, Enum):
+    """What happened to the object a service signalled."""
+    CREATED = 'CREATED'
+    UPDATED = 'UPDATED'
+    DELETED = 'DELETED'
+    __str__ = str.__str__
+
 class TaskInstructKind(str, Enum):
     """The event kind of the taskevent"""
     ASSIGN = 'ASSIGN'
@@ -180,6 +194,15 @@ class TaskStatus(str, Enum):
     PAUSED = 'PAUSED'
     HELD = 'HELD'
     ENDED = 'ENDED'
+    __str__ = str.__str__
+
+class TaskTriggerReaction(str, Enum):
+    """What a task trigger does to its own task. HOLD: a scheduled task waits for a person's decision. REASSIGN_IF_POSSIBLE: a scheduled task goes to another available agent of its action. CANCEL: the task is cancelled. INTERRUPT, PAUSE: a running task is interrupted or paused. A reaction that does not fit the task's state is skipped, and said so in its log."""
+    HOLD = 'HOLD'
+    REASSIGN_IF_POSSIBLE = 'REASSIGN_IF_POSSIBLE'
+    CANCEL = 'CANCEL'
+    INTERRUPT = 'INTERRUPT'
+    PAUSE = 'PAUSE'
     __str__ = str.__str__
 
 class ActionFilter(BaseModel):
@@ -252,6 +275,12 @@ class ActionOrderAssignable(BaseModel):
     assignable: Ordering = Field(description="Runnable first (DESC) or last (ASC) by `Action.assignable`. The order the filters set (a `search`'s ranking) is kept as the tie-break, so `search` with this ordering lists runnable matches first, each group still ranked by relevance.")
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 ActionOrder = ActionOrderDefinedAt | ActionOrderKind | ActionOrderAppIdentifier | ActionOrderCollection | ActionOrderAvailability | ActionOrderUsedAt | ActionOrderEstimatedRuntime | ActionOrderAssignable
+
+class AddTaskTriggerInput(BaseModel):
+    """Add a trigger to a task."""
+    task: ID = Field(description='The task')
+    trigger: 'TaskTriggerInput'
+    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class AgentFilter(BaseModel):
     """A way to filter agents"""
@@ -421,13 +450,6 @@ class CreateBlokInput(CreateBlokInputTrait, BaseModel):
     for_node: str | None = Field(validation_alias=AliasChoices('for_node', 'forNode'), serialization_alias='forNode', default=None, description="The node of `for_model` this blok attaches to; the model's root when absent.")
     origin: str | None = Field(default=None, description="Where the blok is installed from (kabinet's `RepoBlok.origin`). A blok of the same origin is updated in place instead of matched by name.")
     origin_hash: str | None = Field(validation_alias=AliasChoices('origin_hash', 'originHash'), serialization_alias='originHash', default=None, description='The hash its origin gives what it draws, kept to tell when the origin has an update.')
-    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
-
-class CreateDashboardInput(BaseModel):
-    """Input for creating a dashboard, optionally specifying its name and the bloks to include. It is owned by the caller's organization."""
-    name: str = Field(description='The name of the dashboard.')
-    bloks: Annotated[tuple[str, ...] | None, GraphQLDefault('[]')] = Field(default=None, description='The list of blok IDs to include in the dashboard.')
-    'The list of blok IDs to include in the dashboard.\nDefault: []'
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class CreateHigherOrderImplementationInput(BaseModel):
@@ -601,12 +623,11 @@ class InterruptInput(BaseModel):
 class MaterializeBlokInput(BaseModel):
     """The input for creating a blok."""
     blok: ID
-    dashboard: ID | None = Field(default=None, description='The dashboard ID to materialize the blok in. If not provided, the blok will be materialized in the default dashboard.')
     agent_mappings: tuple[BlokAgentMappingInput, ...] | None = Field(validation_alias=AliasChoices('agent_mappings', 'agentMappings'), serialization_alias='agentMappings', default=None, description='The agent mappings for the blok. This is used to map the blok dependencies to agents in the system.')
     name: str | None = Field(default=None, description="Display name of this materialization. Defaults to the blok's name.")
     description: str | None = Field(default=None, description="Description of this materialization. Defaults to the blok's description.")
-    scope: Annotated[MaterializationScope | None, GraphQLDefault('DASHBOARD')] = Field(default=None, description='MESSAGE: made for one chat message, to show inline in it. It is never listed, takes no dashboard, and may materialize a blok an app provides (bound to any agents).')
-    'MESSAGE: made for one chat message, to show inline in it. It is never listed, takes no dashboard, and may materialize a blok an app provides (bound to any agents).\nDefault: DASHBOARD'
+    scope: Annotated[MaterializationScope | None, GraphQLDefault('DASHBOARD')] = Field(default=None, description='DASHBOARD (the default): a listed materialization a user made. MESSAGE: made for one chat message, to show inline in it. It is never listed, and may materialize a blok an app provides (bound to any agents).')
+    'DASHBOARD (the default): a listed materialization a user made. MESSAGE: made for one chat message, to show inline in it. It is never listed, and may materialize a blok an app provides (bound to any agents).\nDefault: DASHBOARD'
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class OffsetPaginationInput(BaseModel):
@@ -643,6 +664,13 @@ class PortDemandInput(BaseModel):
     force_structure_length: int | None = Field(validation_alias=AliasChoices('force_structure_length', 'forceStructureLength'), serialization_alias='forceStructureLength', default=None, description='Require that the action has a specific number of structure ports. This is used to identify the demand in the system.')
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
+class ReassignInput(BaseModel):
+    """Give a scheduled task to another agent (name an agent or an implementation)."""
+    task: ID = Field(description='The scheduled task')
+    agent: ID | None = Field(default=None, description="The agent to take it: its implementation of the task's action")
+    implementation: ID | None = Field(default=None, description="The implementation to take it, of the task's action")
+    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
+
 class RegisterModuleInput(BaseModel):
     """Register a module (upsert by name, scoped to the caller's organization): the components and operations a UI app can render and evaluate beyond the spec's catalogs."""
     name: str = Field(description='The module name. Bloks (`module`) and definitions (`catalogs`) reference it by this name; registering again replaces the previous components and operations.')
@@ -675,10 +703,23 @@ class RequestMediaUploadInput(BaseModel):
     content_type: str | None = Field(validation_alias=AliasChoices('content_type', 'contentType'), serialization_alias='contentType', default=None)
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
+class RescheduleInput(BaseModel):
+    """Move a scheduled task."""
+    task: ID = Field(description='The scheduled task')
+    not_before: datetime = Field(validation_alias=AliasChoices('not_before', 'notBefore'), serialization_alias='notBefore', description='When it should run instead')
+    duration_seconds: int | None = Field(validation_alias=AliasChoices('duration_seconds', 'durationSeconds'), serialization_alias='durationSeconds', default=None, description='A new duration, in seconds; not set keeps it')
+    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
+
 class ResetPlacementInput(BaseModel):
     """Forget where an agent was left in a space, so the blok that places it decides again."""
     room: str = Field(description="The space's reference.")
     agent: ID = Field(description='The agent whose kept pose is forgotten.')
+    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
+
+class ResourceInput(BaseModel):
+    """A thing a task occupies while it runs."""
+    identifier: str = Field(description='The structure identifier, e.g. @mikro/setup')
+    object: ID = Field(description="The object's id within its structure")
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class RevertBlokInput(BaseModel):
@@ -771,6 +812,15 @@ class StrFilterLookup(BaseModel):
     i_regex: str | None = Field(validation_alias=AliasChoices('i_regex', 'iRegex'), serialization_alias='iRegex', default=None)
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
+class TaskTriggerInput(BaseModel):
+    """What a signal does to the task: hold, reassign, cancel, interrupt or pause it."""
+    kind: SignalKind = Field(description='The signal kind it reacts to')
+    identifier: str = Field(description='The structure identifier it reacts to, e.g. @mikro/entity')
+    about: str = Field(description='What the signal must be about: `resource` (a thing the task books) or an argument key (the object in it, also nested in a list or model)')
+    conditions: Any | None = Field(default=None, description='Descriptor conditions the signal must meet (requires-style: key, operator, value)')
+    reaction: TaskTriggerReaction = Field(description='What it does to the task')
+    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
+
 class ToolboxFilter(BaseModel):
     """No documentation"""
     name: StrFilterLookup | None = None
@@ -822,6 +872,7 @@ class WidgetDefaultInput(BaseModel):
     return_widget: ReturnWidgetInput | None = Field(validation_alias=AliasChoices('return_widget', 'returnWidget'), serialization_alias='returnWidget', default=None, description='The return widget to render for matching return ports that declare no widget of their own.')
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 ActionFilter.model_rebuild()
+AddTaskTriggerInput.model_rebuild()
 AgentFilter.model_rebuild()
 CatalogArgumentInput.model_rebuild()
 CatalogChildPortInput.model_rebuild()

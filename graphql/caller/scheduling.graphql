@@ -1,0 +1,23 @@
+# Move a scheduled task that has not been dispatched yet.
+mutation reschedule($input: RescheduleInput!) {
+  reschedule(input: $input) {
+    ...Task
+  }
+}
+
+# Give a scheduled task that has not been dispatched yet to another agent.
+mutation reassign($input: ReassignInput!) {
+  reassign(input: $input) {
+    ...Task
+  }
+}
+
+mutation addTaskTrigger($input: AddTaskTriggerInput!) {
+  addTaskTrigger(input: $input) {
+    ...TaskTrigger
+  }
+}
+
+mutation removeTaskTrigger($id: ID!) {
+  removeTaskTrigger(id: $id)
+}

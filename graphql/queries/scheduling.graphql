@@ -1,0 +1,13 @@
+# The bookings overlapping [start, end): of one thing (identifier and object), or of all.
+query bookings($start: DateTime!, $end: DateTime!, $identifier: String, $object: ID) {
+  bookings(start: $start, end: $end, identifier: $identifier, object: $object) {
+    ...Booking
+  }
+}
+
+# Planned root tasks overlapping [start, end): scheduled for a time or booking something.
+query calendar($start: DateTime!, $end: DateTime!, $agents: [ID!], $identifier: String, $object: ID) {
+  calendar(start: $start, end: $end, agents: $agents, identifier: $identifier, object: $object) {
+    ...Task
+  }
+}

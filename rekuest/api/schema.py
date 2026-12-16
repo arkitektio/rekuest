@@ -6,7 +6,7 @@ from arkitekt_spec.actions import ActionDemandInput, ActionKind, AgentDependency
 from datetime import datetime
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from rath.scalars import ID, IDCoercible
-from rekuest.protocol.schema import ActionBlokPhase, ActionFilter, ActionOrder, AgentFilter, AgentInput, AgentKind, AllowActionInput, AssignWidgetKind, BlokAgentMappingInput, CatalogComponentInput, CatalogOperationInput, CollectInput, ComponentContext, CreateAssetInput, CreateBlokInput, CreateDashboardInput, CreateHigherOrderImplementationInput, CreateShortcutInput, CreateTestCaseInput, CreateTestResultInput, DependencyTreeInput, DiagnosticLevel, EditBlokInput, FinishMediaUploadInput, ForkBlokInput, ImplementationFilter, InquireInput, InterruptInput, JSONPatchOperation, LocalKind, LogLevel, MaterializationScope, MaterializeBlokInput, OffsetPaginationInput, OnLost, PinInput, PinMaterializedBlokRevisionInput, RegisterModuleInput, RequestAssetUploadInput, RequestMediaAccessInput, RequestMediaUploadInput, ResetPlacementInput, ReturnWidgetKind, RevertBlokInput, RevokeAllowanceInput, SavePlacementInput, ShelveInMemoryDrawerInput, ShortcutBindingsInput, ShortcutFilter, ShortcutOrder, TaskInstructKind, TaskStatus, ToolboxFilter, ToolboxOrder, UnshelveMemoryDrawerInput, UpdateBlokInput, UpdateMaterializedBlokInput, WidgetDefaultInput
+from rekuest.protocol.schema import ActionBlokPhase, ActionFilter, ActionOrder, AddTaskTriggerInput, AgentFilter, AgentInput, AgentKind, AllowActionInput, AssignWidgetKind, BlokAgentMappingInput, CatalogComponentInput, CatalogOperationInput, CollectInput, ComponentContext, CreateAssetInput, CreateBlokInput, CreateHigherOrderImplementationInput, CreateShortcutInput, CreateTestCaseInput, CreateTestResultInput, DependencyTreeInput, DiagnosticLevel, EditBlokInput, FinishMediaUploadInput, ForkBlokInput, ImplementationFilter, InquireInput, InterruptInput, JSONPatchOperation, LocalKind, LogLevel, MaterializationScope, MaterializeBlokInput, OffsetPaginationInput, OnLost, PinInput, PinMaterializedBlokRevisionInput, ReassignInput, RegisterModuleInput, RequestAssetUploadInput, RequestMediaAccessInput, RequestMediaUploadInput, RescheduleInput, ResetPlacementInput, ResourceInput, ReturnWidgetKind, RevertBlokInput, RevokeAllowanceInput, SavePlacementInput, SchedulePolicy, ShelveInMemoryDrawerInput, ShortcutBindingsInput, ShortcutFilter, ShortcutOrder, SignalKind, TaskInstructKind, TaskStatus, TaskTriggerInput, TaskTriggerReaction, ToolboxFilter, ToolboxOrder, UnshelveMemoryDrawerInput, UpdateBlokInput, UpdateMaterializedBlokInput, WidgetDefaultInput
 from rekuest.scalars import ActionHash, Args, Identifier, JSONSerializable, MediaLike
 from rekuest.traits.action import Callable
 from typing import Annotated, Any, AsyncIterator, ClassVar, Iterable, Iterator, Literal
@@ -180,7 +180,7 @@ class Blok(BaseModel):
         type = 'Blok'
 
 class MaterializedBlok(BaseModel):
-    """A materialized instance of a Blok that can be placed on dashboards and linked to agent states."""
+    """A materialized instance of a Blok: the blok bound to the agents it runs on."""
     typename: Literal['MaterializedBlok'] = Field(alias='__typename', default='MaterializedBlok', exclude=True)
     id: ID
     model_config = ConfigDict(frozen=True)
@@ -321,19 +321,6 @@ class CatalogProp(BaseModel):
         document = 'fragment CatalogProp on CatalogProp {\n  key\n  port {\n    kind\n    tree\n    __typename\n  }\n  required\n  description\n  since\n  __typename\n}'
         name = 'CatalogProp'
         type = 'CatalogProp'
-
-class Dashboard(BaseModel):
-    """No documentation"""
-    typename: Literal['Dashboard'] = Field(alias='__typename', default='Dashboard', exclude=True)
-    id: ID
-    name: str | None = Field(default=None)
-    model_config = ConfigDict(frozen=True)
-
-    class Meta:
-        """Meta class for Dashboard"""
-        document = 'fragment Dashboard on Dashboard {\n  id\n  name\n  __typename\n}'
-        name = 'Dashboard'
-        type = 'Dashboard'
 
 class MediaUploadGrant(BaseModel):
     """Temporary S3 credentials for uploading a media object."""
@@ -603,6 +590,80 @@ class ChoiceReturnWidget(BaseModel):
         name = 'ChoiceReturnWidget'
         type = 'ChoiceReturnWidget'
 
+class BookingTask(BaseModel):
+    """Tracks the assignment of an implementation to a specific task."""
+    typename: Literal['Task'] = Field(alias='__typename', default='Task', exclude=True)
+    id: ID
+    'Unique ID of the task.'
+    model_config = ConfigDict(frozen=True)
+
+class BookingClashesTask(BaseModel):
+    """Tracks the assignment of an implementation to a specific task."""
+    typename: Literal['Task'] = Field(alias='__typename', default='Task', exclude=True)
+    id: ID
+    'Unique ID of the task.'
+    model_config = ConfigDict(frozen=True)
+
+class BookingClashes(BaseModel):
+    """A thing (e.g. a setup) a task occupies for its time: scheduling, not enforcement. Its times are its task's."""
+    typename: Literal['Booking'] = Field(alias='__typename', default='Booking', exclude=True)
+    id: ID
+    task: BookingClashesTask
+    'The task that occupies it.'
+    model_config = ConfigDict(frozen=True)
+
+class Booking(BaseModel):
+    """A thing (e.g. a setup) a task occupies for its time: scheduling, not enforcement. Its times are its task's."""
+    typename: Literal['Booking'] = Field(alias='__typename', default='Booking', exclude=True)
+    id: ID
+    identifier: str
+    "The thing's structure identifier, e.g. @mikro/setup"
+    object: str
+    "The thing's id within its structure"
+    start: datetime
+    "When it starts: its task's notBefore, else its dispatch, else its creation."
+    end: datetime
+    "When it ends: its task's end, else the later of now and start + duration (an hour when none)."
+    task: BookingTask
+    'The task that occupies it.'
+    clashes: tuple[BookingClashes, ...]
+    'Other bookings of the same thing that overlap this one.'
+    model_config = ConfigDict(frozen=True)
+
+    class Meta:
+        """Meta class for Booking"""
+        document = 'fragment Booking on Booking {\n  id\n  identifier\n  object\n  start\n  end\n  task {\n    id\n    __typename\n  }\n  clashes {\n    id\n    task {\n      id\n      __typename\n    }\n    __typename\n  }\n  __typename\n}'
+        name = 'Booking'
+        type = 'Booking'
+
+class TaskTriggerTask(BaseModel):
+    """Tracks the assignment of an implementation to a specific task."""
+    typename: Literal['Task'] = Field(alias='__typename', default='Task', exclude=True)
+    id: ID
+    'Unique ID of the task.'
+    model_config = ConfigDict(frozen=True)
+
+class TaskTrigger(BaseModel):
+    """What a signal does to one task: hold, reassign, cancel, interrupt or pause it. It changes only its own task, and lives as long as it."""
+    typename: Literal['TaskTrigger'] = Field(alias='__typename', default='TaskTrigger', exclude=True)
+    id: ID
+    kind: SignalKind
+    identifier: str
+    about: str
+    'What the signal must be about: `resource` or an argument key.'
+    conditions: Any
+    reaction: TaskTriggerReaction
+    created_at: datetime = Field(alias='createdAt')
+    last_fired_at: datetime | None = Field(default=None, alias='lastFiredAt')
+    task: TaskTriggerTask
+    model_config = ConfigDict(frozen=True)
+
+    class Meta:
+        """Meta class for TaskTrigger"""
+        document = 'fragment TaskTrigger on TaskTrigger {\n  id\n  kind\n  identifier\n  about\n  conditions\n  reaction\n  createdAt\n  lastFiredAt\n  task {\n    id\n    __typename\n  }\n  __typename\n}'
+        name = 'TaskTrigger'
+        type = 'TaskTrigger'
+
 class StatePatchOps(BaseModel):
     """One RFC 6902 operation of a state update."""
     typename: Literal['JSONPatch'] = Field(alias='__typename', default='JSONPatch', exclude=True)
@@ -695,11 +756,19 @@ class Task(BaseModel):
     'Optional external reference for tracking.'
     updated_at: datetime = Field(alias='updatedAt')
     'Last update timestamp.'
+    not_before: datetime | None = Field(default=None, alias='notBefore')
+    'The task is held back until then (a delayed task); null = dispatched on creation.'
+    duration_seconds: int | None = Field(default=None, alias='durationSeconds')
+    "How long the task is expected to take, in seconds: given on assign or reschedule, else the implementation's estimate. Null: not worked out."
+    remind_before_seconds: int | None = Field(default=None, alias='remindBeforeSeconds')
+    "A scheduled task reminds this long before it starts. Null: the server's default (15 minutes); 0: never."
+    reminded_at: datetime | None = Field(default=None, alias='remindedAt')
+    'When the scheduled task reminded that it is upcoming; null until then.'
     model_config = ConfigDict(frozen=True)
 
     class Meta:
         """Meta class for Task"""
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}'
         name = 'Task'
         type = 'Task'
 
@@ -1756,7 +1825,7 @@ class DesignAgentStatesDefinition(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 class DesignAgentStates(BaseModel):
-    """No documentation"""
+    """A state an agent keeps up to date and shares, such as a stage's position."""
     typename: Literal['State'] = Field(alias='__typename', default='State', exclude=True)
     key: str | None = Field(default=None)
     'The stable identity key of this state, matched by state demands (defaults to the interface at registration).'
@@ -1895,7 +1964,7 @@ class DetailMaterializedBlokAgentMappings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 class DetailMaterializedBlok(BaseModel):
-    """A materialized instance of a Blok that can be placed on dashboards and linked to agent states."""
+    """A materialized instance of a Blok: the blok bound to the agents it runs on."""
     typename: Literal['MaterializedBlok'] = Field(alias='__typename', default='MaterializedBlok', exclude=True)
     id: ID
     name: str | None = Field(default=None)
@@ -1958,7 +2027,7 @@ class StateAgent(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 class State(BaseModel):
-    """No documentation"""
+    """A state an agent keeps up to date and shares, such as a stage's position."""
     typename: Literal['State'] = Field(alias='__typename', default='State', exclude=True)
     id: ID
     definition: StateDefinition
@@ -2093,6 +2162,58 @@ class RevokeAllowanceMutation(BaseModel):
         """Meta class for revokeAllowance """
         document = 'mutation revokeAllowance($input: RevokeAllowanceInput!) {\n  revokeAllowance(input: $input)\n}'
 
+class RescheduleMutation(BaseModel):
+    """ Move a scheduled task that has not been dispatched yet."""
+    reschedule: Task
+    "Move a scheduled task that has not been dispatched yet. Its caller may, and a coordinator (rekuest_coordinator) for anyone's."
+
+    class Arguments(BaseModel):
+        """Arguments for reschedule """
+        input: RescheduleInput
+
+    class Meta:
+        """Meta class for reschedule """
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation reschedule($input: RescheduleInput!) {\n  reschedule(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+
+class ReassignMutation(BaseModel):
+    """ Give a scheduled task that has not been dispatched yet to another agent."""
+    reassign: Task
+    "Give a scheduled task that has not been dispatched yet to another agent, checked as an assign to that agent would be. Its caller may, and a coordinator (rekuest_coordinator) for anyone's."
+
+    class Arguments(BaseModel):
+        """Arguments for reassign """
+        input: ReassignInput
+
+    class Meta:
+        """Meta class for reassign """
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation reassign($input: ReassignInput!) {\n  reassign(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+
+class AddTaskTriggerMutation(BaseModel):
+    """No documentation found for this operation."""
+    add_task_trigger: TaskTrigger = Field(alias='addTaskTrigger')
+    "Add a trigger to a task that is not done: what a signal about its argument or booked thing does to it. Its caller may, and a coordinator (rekuest_coordinator) for anyone's."
+
+    class Arguments(BaseModel):
+        """Arguments for addTaskTrigger """
+        input: AddTaskTriggerInput
+
+    class Meta:
+        """Meta class for addTaskTrigger """
+        document = 'fragment TaskTrigger on TaskTrigger {\n  id\n  kind\n  identifier\n  about\n  conditions\n  reaction\n  createdAt\n  lastFiredAt\n  task {\n    id\n    __typename\n  }\n  __typename\n}\n\nmutation addTaskTrigger($input: AddTaskTriggerInput!) {\n  addTaskTrigger(input: $input) {\n    ...TaskTrigger\n    __typename\n  }\n}'
+
+class RemoveTaskTriggerMutation(BaseModel):
+    """No documentation found for this operation."""
+    remove_task_trigger: ID = Field(alias='removeTaskTrigger')
+    "Remove a task's trigger. Its caller may, and a coordinator for anyone's."
+
+    class Arguments(BaseModel):
+        """Arguments for removeTaskTrigger """
+        id: ID
+
+    class Meta:
+        """Meta class for removeTaskTrigger """
+        document = 'mutation removeTaskTrigger($id: ID!) {\n  removeTaskTrigger(id: $id)\n}'
+
 class AssignMutation(BaseModel):
     """No documentation found for this operation."""
     assign: Task
@@ -2104,7 +2225,7 @@ class AssignMutation(BaseModel):
 
     class Meta:
         """Meta class for assign """
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}\n\nmutation assign($input: AssignInput!) {\n  assign(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation assign($input: AssignInput!) {\n  assign(input: $input) {\n    ...Task\n    __typename\n  }\n}'
 
 class CancelMutation(BaseModel):
     """No documentation found for this operation."""
@@ -2117,7 +2238,7 @@ class CancelMutation(BaseModel):
 
     class Meta:
         """Meta class for cancel """
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}\n\nmutation cancel($input: CancelInput!) {\n  cancel(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation cancel($input: CancelInput!) {\n  cancel(input: $input) {\n    ...Task\n    __typename\n  }\n}'
 
 class InterruptMutation(BaseModel):
     """No documentation found for this operation."""
@@ -2130,7 +2251,7 @@ class InterruptMutation(BaseModel):
 
     class Meta:
         """Meta class for interrupt """
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}\n\nmutation interrupt($input: InterruptInput!) {\n  interrupt(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation interrupt($input: InterruptInput!) {\n  interrupt(input: $input) {\n    ...Task\n    __typename\n  }\n}'
 
 class PauseMutation(BaseModel):
     """No documentation found for this operation."""
@@ -2143,7 +2264,7 @@ class PauseMutation(BaseModel):
 
     class Meta:
         """Meta class for pause """
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}\n\nmutation pause($input: PauseInput!) {\n  pause(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation pause($input: PauseInput!) {\n  pause(input: $input) {\n    ...Task\n    __typename\n  }\n}'
 
 class ResumeMutation(BaseModel):
     """No documentation found for this operation."""
@@ -2156,7 +2277,7 @@ class ResumeMutation(BaseModel):
 
     class Meta:
         """Meta class for resume """
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}\n\nmutation resume($input: ResumeInput!) {\n  resume(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation resume($input: ResumeInput!) {\n  resume(input: $input) {\n    ...Task\n    __typename\n  }\n}'
 
 class DecideMutation(BaseModel):
     """No documentation found for this operation."""
@@ -2169,7 +2290,7 @@ class DecideMutation(BaseModel):
 
     class Meta:
         """Meta class for decide """
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}\n\nmutation decide($input: DecideInput!) {\n  decide(input: $input) {\n    ...Task\n    __typename\n  }\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nmutation decide($input: DecideInput!) {\n  decide(input: $input) {\n    ...Task\n    __typename\n  }\n}'
 
 class InquireMutationInquire(BaseModel):
     """What is known of a task someone asked about: what its agent said of it, or, where the agent was not asked (it is away, or has not acknowledged the assign yet), what the server knows."""
@@ -2283,7 +2404,7 @@ class CreateBlokMutation(BaseModel):
 class MaterializeBlokMutation(BaseModel):
     """No documentation found for this operation."""
     materialize_blok: MaterializedBlok = Field(alias='materializeBlok')
-    'Materialize a UI blok into a concrete instance on a dashboard.'
+    'Materialize a UI blok: bind it to the agents it runs on.'
 
     class Arguments(BaseModel):
         """Arguments for MaterializeBlok """
@@ -2335,7 +2456,7 @@ class UpdateMaterializedBlokMutation(BaseModel):
 class EditBlokMutation(BaseModel):
     """No documentation found for this operation."""
     edit_blok: BlokEdit = Field(alias='editBlok')
-    'Edit a blok as one new revision on top of the head the editor read: on the blok itself (an editor of the blok), or through a materialization, with its bindings there (an assistant at a dashboard). A provided blok is forked first. With dryRun, every check runs and nothing is kept.'
+    'Edit a blok as one new revision on top of the head the editor read: on the blok itself (an editor of the blok), or through a materialization, with its bindings there (an assistant beside it). A provided blok is forked first. With dryRun, every check runs and nothing is kept.'
 
     class Arguments(BaseModel):
         """Arguments for EditBlok """
@@ -2372,7 +2493,7 @@ class PinMaterializedBlokRevisionMutation(BaseModel):
         document = 'fragment ActionArgumentLeaf on ActionArgument {\n  key\n  valueLiteral\n  valuePath\n  utilCall {\n    operation\n    __typename\n  }\n  __typename\n}\n\nfragment ComponentProp on ComponentProp {\n  key\n  staticValue\n  dynamicValue {\n    literal\n    path\n    __typename\n  }\n  declaresValue\n  utilCall {\n    ...UtilCall\n    __typename\n  }\n  __typename\n}\n\nfragment ActionArgumentNested on ActionArgument {\n  key\n  valueLiteral\n  valuePath\n  utilCall {\n    operation\n    arguments {\n      ...ActionArgumentLeaf\n      __typename\n    }\n    __typename\n  }\n  valueList {\n    ...ActionArgumentLeaf\n    __typename\n  }\n  valueDict {\n    ...ActionArgumentLeaf\n    __typename\n  }\n  __typename\n}\n\nfragment ArgChildPortNested on ArgPort {\n  key\n  kind\n  children {\n    key\n    identifier\n    nullable\n    kind\n    referenceUnit\n    proposedUnits\n    dimension\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  identifier\n  nullable\n  default\n  referenceUnit\n  proposedUnits\n  dimension\n  __typename\n}\n\nfragment ChoiceAssignWidget on ChoiceAssignWidget {\n  __typename\n  kind\n  placeholder\n}\n\nfragment CustomAssignWidget on CustomAssignWidget {\n  __typename\n  kind\n  component\n  props {\n    ...ComponentProp\n    __typename\n  }\n  dependencies\n}\n\nfragment CustomEffect on CustomEffect {\n  __typename\n  kind\n}\n\nfragment MessageEffect on MessageEffect {\n  __typename\n  kind\n  message\n}\n\nfragment SearchAssignWidget on SearchAssignWidget {\n  __typename\n  kind\n  query\n  ward\n  dependencies\n}\n\nfragment SliderAssignWidget on SliderAssignWidget {\n  __typename\n  kind\n  min\n  max\n  step\n}\n\nfragment StringAssignWidget on StringAssignWidget {\n  __typename\n  kind\n  placeholder\n  asParagraph\n}\n\nfragment ActionArgument on ActionArgument {\n  key\n  valueLiteral\n  valuePath\n  utilCall {\n    operation\n    arguments {\n      ...ActionArgumentNested\n      __typename\n    }\n    __typename\n  }\n  valueList {\n    ...ActionArgumentNested\n    __typename\n  }\n  valueDict {\n    ...ActionArgumentNested\n    __typename\n  }\n  __typename\n}\n\nfragment ArgChildPort on ArgPort {\n  key\n  kind\n  identifier\n  children {\n    ...ArgChildPortNested\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  nullable\n  default\n  referenceUnit\n  proposedUnits\n  dimension\n  __typename\n}\n\nfragment BlokPortMatch on PortMatch {\n  at\n  key\n  kind\n  identifier\n  nullable\n  dimension\n  children {\n    at\n    key\n    kind\n    identifier\n    nullable\n    dimension\n    children {\n      at\n      key\n      kind\n      identifier\n      nullable\n      dimension\n      children {\n        at\n        key\n        kind\n        identifier\n        nullable\n        dimension\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment PortAssignWidget on AssignWidget {\n  __typename\n  kind\n  ...StringAssignWidget\n  ...SearchAssignWidget\n  ...SliderAssignWidget\n  ...ChoiceAssignWidget\n  ...CustomAssignWidget\n}\n\nfragment PortEffect on Effect {\n  __typename\n  kind\n  dependencies\n  call {\n    ...UtilCall\n    __typename\n  }\n  callJson\n  source\n  ...CustomEffect\n  ...MessageEffect\n}\n\nfragment UtilCall on UtilCall {\n  operation\n  arguments {\n    ...ActionArgument\n    __typename\n  }\n  __typename\n}\n\nfragment ArgPort on ArgPort {\n  __typename\n  key\n  label\n  nullable\n  description\n  default\n  kind\n  identifier\n  referenceUnit\n  proposedUnits\n  dimension\n  children {\n    ...ArgChildPort\n    __typename\n  }\n  widget {\n    ...PortAssignWidget\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  validators {\n    call {\n      ...UtilCall\n      __typename\n    }\n    callJson\n    source\n    errorMessage\n    dependencies\n    label\n    __typename\n  }\n  effects {\n    ...PortEffect\n    __typename\n  }\n}\n\nfragment BlokDemo on BlokDemo {\n  deps\n  args\n  task\n  queries\n  subscriptions\n  __typename\n}\n\nfragment BlokDependency on BlokDependency {\n  key\n  description\n  optional\n  autoResolvable\n  appFilter\n  versionFilter\n  minViableInstances\n  maxViableInstances\n  actionDependencies {\n    key\n    description\n    optional\n    demand {\n      hash\n      key\n      app\n      version\n      name\n      argMatches {\n        ...BlokPortMatch\n        __typename\n      }\n      returnMatches {\n        ...BlokPortMatch\n        __typename\n      }\n      protocols\n      forceArgLength\n      forceReturnLength\n      pure\n      idempotent\n      stateful\n      __typename\n    }\n    __typename\n  }\n  stateDependencies {\n    key\n    description\n    optional\n    demand {\n      hash\n      key\n      app\n      matches {\n        ...BlokPortMatch\n        __typename\n      }\n      protocols\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment BlokDiagnostic on Diagnostic {\n  level\n  code\n  message\n  path\n  __typename\n}\n\nfragment BlokQuery on BlokQuery {\n  key\n  service\n  document\n  variables {\n    ...ActionArgument\n    __typename\n  }\n  poll\n  more\n  __typename\n}\n\nfragment BlokSubscription on BlokSubscription {\n  key\n  service\n  document\n  variables {\n    ...ActionArgument\n    __typename\n  }\n  keep\n  history\n  __typename\n}\n\nfragment ResolvedBlokLocal on ResolvedBlokLocal {\n  node\n  key\n  label\n  kind\n  description\n  identifier\n  nullable\n  default\n  persist\n  referenceUnit\n  proposedUnits\n  dimension\n  children {\n    ...ArgChildPort\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  __typename\n}\n\nfragment BlokRevision on BlokRevision {\n  id\n  number\n  message\n  createdAt\n  author {\n    sub\n    __typename\n  }\n  task {\n    id\n    __typename\n  }\n  vocab\n  catalogs\n  resolvedLocals {\n    ...ResolvedBlokLocal\n    __typename\n  }\n  __typename\n}\n\nfragment DetailBlok on Blok {\n  id\n  name\n  description\n  provided\n  heldByAction\n  app {\n    id\n    identifier\n    __typename\n  }\n  context\n  module {\n    id\n    name\n    __typename\n  }\n  componentTree\n  vocab\n  catalogs\n  resolvedLocals {\n    ...ResolvedBlokLocal\n    __typename\n  }\n  demo {\n    ...BlokDemo\n    __typename\n  }\n  queries {\n    ...BlokQuery\n    __typename\n  }\n  subscriptions {\n    ...BlokSubscription\n    __typename\n  }\n  diagnostics {\n    ...BlokDiagnostic\n    __typename\n  }\n  dependencies {\n    ...BlokDependency\n    __typename\n  }\n  args {\n    ...ArgPort\n    __typename\n  }\n  head {\n    ...BlokRevision\n    __typename\n  }\n  __typename\n}\n\nfragment DetailMaterializedBlok on MaterializedBlok {\n  id\n  name\n  description\n  declaredBy {\n    id\n    declaredName\n    __typename\n  }\n  blok {\n    ...DetailBlok\n    __typename\n  }\n  agentMappings {\n    key\n    agent {\n      id\n      declaredName\n      connected\n      __typename\n    }\n    __typename\n  }\n  pinnedRevision {\n    ...BlokRevision\n    __typename\n  }\n  unboundDependencies\n  __typename\n}\n\nmutation PinMaterializedBlokRevision($input: PinMaterializedBlokRevisionInput!) {\n  pinMaterializedBlokRevision(input: $input) {\n    ...DetailMaterializedBlok\n    __typename\n  }\n}'
 
 class PinMaterializedBlokMutationPinMaterializedBlok(BaseModel):
-    """A materialized instance of a Blok that can be placed on dashboards and linked to agent states."""
+    """A materialized instance of a Blok: the blok bound to the agents it runs on."""
     typename: Literal['MaterializedBlok'] = Field(alias='__typename', default='MaterializedBlok', exclude=True)
     id: ID
     pinned: bool
@@ -2425,19 +2546,6 @@ class RegisterModuleMutation(BaseModel):
     class Meta:
         """Meta class for RegisterModule """
         document = 'fragment CatalogArgument on CatalogArgument {\n  key\n  port {\n    kind\n    tree\n    __typename\n  }\n  required\n  description\n  __typename\n}\n\nfragment CatalogProp on CatalogProp {\n  key\n  port {\n    kind\n    tree\n    __typename\n  }\n  required\n  description\n  since\n  __typename\n}\n\nfragment CatalogComponent on CatalogComponent {\n  name\n  description\n  acceptsChildren\n  context\n  childrenContext\n  inheritsContext\n  downstreamOf\n  notDownstreamOf\n  textProp\n  catalog\n  props {\n    ...CatalogProp\n    __typename\n  }\n  __typename\n}\n\nfragment CatalogOperation on CatalogOperation {\n  name\n  description\n  returns {\n    kind\n    tree\n    __typename\n  }\n  arguments {\n    ...CatalogArgument\n    __typename\n  }\n  __typename\n}\n\nfragment Module on Module {\n  id\n  name\n  description\n  isRegistered\n  catalogs\n  components {\n    ...CatalogComponent\n    __typename\n  }\n  operations {\n    ...CatalogOperation\n    __typename\n  }\n  __typename\n}\n\nmutation RegisterModule($input: RegisterModuleInput!) {\n  registerModule(input: $input) {\n    ...Module\n    __typename\n  }\n}'
-
-class CreateDashboardMutation(BaseModel):
-    """No documentation found for this operation."""
-    create_dashboard: Dashboard = Field(alias='createDashboard')
-    'Create a dashboard layout.'
-
-    class Arguments(BaseModel):
-        """Arguments for CreateDashboard """
-        input: CreateDashboardInput
-
-    class Meta:
-        """Meta class for CreateDashboard """
-        document = 'fragment Dashboard on Dashboard {\n  id\n  name\n  __typename\n}\n\nmutation CreateDashboard($input: CreateDashboardInput!) {\n  createDashboard(input: $input) {\n    ...Dashboard\n    __typename\n  }\n}'
 
 class RequestMediaUploadMutation(BaseModel):
     """No documentation found for this operation."""
@@ -2753,7 +2861,7 @@ class GetMaterializedBlokQuery(BaseModel):
         document = 'fragment ActionArgumentLeaf on ActionArgument {\n  key\n  valueLiteral\n  valuePath\n  utilCall {\n    operation\n    __typename\n  }\n  __typename\n}\n\nfragment ComponentProp on ComponentProp {\n  key\n  staticValue\n  dynamicValue {\n    literal\n    path\n    __typename\n  }\n  declaresValue\n  utilCall {\n    ...UtilCall\n    __typename\n  }\n  __typename\n}\n\nfragment ActionArgumentNested on ActionArgument {\n  key\n  valueLiteral\n  valuePath\n  utilCall {\n    operation\n    arguments {\n      ...ActionArgumentLeaf\n      __typename\n    }\n    __typename\n  }\n  valueList {\n    ...ActionArgumentLeaf\n    __typename\n  }\n  valueDict {\n    ...ActionArgumentLeaf\n    __typename\n  }\n  __typename\n}\n\nfragment ArgChildPortNested on ArgPort {\n  key\n  kind\n  children {\n    key\n    identifier\n    nullable\n    kind\n    referenceUnit\n    proposedUnits\n    dimension\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  identifier\n  nullable\n  default\n  referenceUnit\n  proposedUnits\n  dimension\n  __typename\n}\n\nfragment ChoiceAssignWidget on ChoiceAssignWidget {\n  __typename\n  kind\n  placeholder\n}\n\nfragment CustomAssignWidget on CustomAssignWidget {\n  __typename\n  kind\n  component\n  props {\n    ...ComponentProp\n    __typename\n  }\n  dependencies\n}\n\nfragment CustomEffect on CustomEffect {\n  __typename\n  kind\n}\n\nfragment MessageEffect on MessageEffect {\n  __typename\n  kind\n  message\n}\n\nfragment SearchAssignWidget on SearchAssignWidget {\n  __typename\n  kind\n  query\n  ward\n  dependencies\n}\n\nfragment SliderAssignWidget on SliderAssignWidget {\n  __typename\n  kind\n  min\n  max\n  step\n}\n\nfragment StringAssignWidget on StringAssignWidget {\n  __typename\n  kind\n  placeholder\n  asParagraph\n}\n\nfragment ActionArgument on ActionArgument {\n  key\n  valueLiteral\n  valuePath\n  utilCall {\n    operation\n    arguments {\n      ...ActionArgumentNested\n      __typename\n    }\n    __typename\n  }\n  valueList {\n    ...ActionArgumentNested\n    __typename\n  }\n  valueDict {\n    ...ActionArgumentNested\n    __typename\n  }\n  __typename\n}\n\nfragment ArgChildPort on ArgPort {\n  key\n  kind\n  identifier\n  children {\n    ...ArgChildPortNested\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  nullable\n  default\n  referenceUnit\n  proposedUnits\n  dimension\n  __typename\n}\n\nfragment BlokPortMatch on PortMatch {\n  at\n  key\n  kind\n  identifier\n  nullable\n  dimension\n  children {\n    at\n    key\n    kind\n    identifier\n    nullable\n    dimension\n    children {\n      at\n      key\n      kind\n      identifier\n      nullable\n      dimension\n      children {\n        at\n        key\n        kind\n        identifier\n        nullable\n        dimension\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment PortAssignWidget on AssignWidget {\n  __typename\n  kind\n  ...StringAssignWidget\n  ...SearchAssignWidget\n  ...SliderAssignWidget\n  ...ChoiceAssignWidget\n  ...CustomAssignWidget\n}\n\nfragment PortEffect on Effect {\n  __typename\n  kind\n  dependencies\n  call {\n    ...UtilCall\n    __typename\n  }\n  callJson\n  source\n  ...CustomEffect\n  ...MessageEffect\n}\n\nfragment UtilCall on UtilCall {\n  operation\n  arguments {\n    ...ActionArgument\n    __typename\n  }\n  __typename\n}\n\nfragment ArgPort on ArgPort {\n  __typename\n  key\n  label\n  nullable\n  description\n  default\n  kind\n  identifier\n  referenceUnit\n  proposedUnits\n  dimension\n  children {\n    ...ArgChildPort\n    __typename\n  }\n  widget {\n    ...PortAssignWidget\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  validators {\n    call {\n      ...UtilCall\n      __typename\n    }\n    callJson\n    source\n    errorMessage\n    dependencies\n    label\n    __typename\n  }\n  effects {\n    ...PortEffect\n    __typename\n  }\n}\n\nfragment BlokDemo on BlokDemo {\n  deps\n  args\n  task\n  queries\n  subscriptions\n  __typename\n}\n\nfragment BlokDependency on BlokDependency {\n  key\n  description\n  optional\n  autoResolvable\n  appFilter\n  versionFilter\n  minViableInstances\n  maxViableInstances\n  actionDependencies {\n    key\n    description\n    optional\n    demand {\n      hash\n      key\n      app\n      version\n      name\n      argMatches {\n        ...BlokPortMatch\n        __typename\n      }\n      returnMatches {\n        ...BlokPortMatch\n        __typename\n      }\n      protocols\n      forceArgLength\n      forceReturnLength\n      pure\n      idempotent\n      stateful\n      __typename\n    }\n    __typename\n  }\n  stateDependencies {\n    key\n    description\n    optional\n    demand {\n      hash\n      key\n      app\n      matches {\n        ...BlokPortMatch\n        __typename\n      }\n      protocols\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment BlokDiagnostic on Diagnostic {\n  level\n  code\n  message\n  path\n  __typename\n}\n\nfragment BlokQuery on BlokQuery {\n  key\n  service\n  document\n  variables {\n    ...ActionArgument\n    __typename\n  }\n  poll\n  more\n  __typename\n}\n\nfragment BlokSubscription on BlokSubscription {\n  key\n  service\n  document\n  variables {\n    ...ActionArgument\n    __typename\n  }\n  keep\n  history\n  __typename\n}\n\nfragment ResolvedBlokLocal on ResolvedBlokLocal {\n  node\n  key\n  label\n  kind\n  description\n  identifier\n  nullable\n  default\n  persist\n  referenceUnit\n  proposedUnits\n  dimension\n  children {\n    ...ArgChildPort\n    __typename\n  }\n  choices {\n    value\n    label\n    description\n    __typename\n  }\n  __typename\n}\n\nfragment BlokRevision on BlokRevision {\n  id\n  number\n  message\n  createdAt\n  author {\n    sub\n    __typename\n  }\n  task {\n    id\n    __typename\n  }\n  vocab\n  catalogs\n  resolvedLocals {\n    ...ResolvedBlokLocal\n    __typename\n  }\n  __typename\n}\n\nfragment DetailBlok on Blok {\n  id\n  name\n  description\n  provided\n  heldByAction\n  app {\n    id\n    identifier\n    __typename\n  }\n  context\n  module {\n    id\n    name\n    __typename\n  }\n  componentTree\n  vocab\n  catalogs\n  resolvedLocals {\n    ...ResolvedBlokLocal\n    __typename\n  }\n  demo {\n    ...BlokDemo\n    __typename\n  }\n  queries {\n    ...BlokQuery\n    __typename\n  }\n  subscriptions {\n    ...BlokSubscription\n    __typename\n  }\n  diagnostics {\n    ...BlokDiagnostic\n    __typename\n  }\n  dependencies {\n    ...BlokDependency\n    __typename\n  }\n  args {\n    ...ArgPort\n    __typename\n  }\n  head {\n    ...BlokRevision\n    __typename\n  }\n  __typename\n}\n\nfragment DetailMaterializedBlok on MaterializedBlok {\n  id\n  name\n  description\n  declaredBy {\n    id\n    declaredName\n    __typename\n  }\n  blok {\n    ...DetailBlok\n    __typename\n  }\n  agentMappings {\n    key\n    agent {\n      id\n      declaredName\n      connected\n      __typename\n    }\n    __typename\n  }\n  pinnedRevision {\n    ...BlokRevision\n    __typename\n  }\n  unboundDependencies\n  __typename\n}\n\nquery GetMaterializedBlok($id: ID!) {\n  materializedBlok(id: $id) {\n    ...DetailMaterializedBlok\n    __typename\n  }\n}'
 
 class SearchMaterializedBloksQueryOptions(BaseModel):
-    """A materialized instance of a Blok that can be placed on dashboards and linked to agent states."""
+    """A materialized instance of a Blok: the blok bound to the agents it runs on."""
     typename: Literal['MaterializedBlok'] = Field(alias='__typename', default='MaterializedBlok', exclude=True)
     label: str | None = Field(default=None)
     value: ID
@@ -2889,19 +2997,6 @@ class BaseCatalogQuery(BaseModel):
     class Meta:
         """Meta class for BaseCatalog """
         document = 'fragment CatalogArgument on CatalogArgument {\n  key\n  port {\n    kind\n    tree\n    __typename\n  }\n  required\n  description\n  __typename\n}\n\nfragment CatalogOperation on CatalogOperation {\n  name\n  description\n  returns {\n    kind\n    tree\n    __typename\n  }\n  arguments {\n    ...CatalogArgument\n    __typename\n  }\n  __typename\n}\n\nquery BaseCatalog {\n  baseCatalog {\n    name\n    version\n    description\n    operations {\n      ...CatalogOperation\n      __typename\n    }\n    __typename\n  }\n}'
-
-class GetDashboardQuery(BaseModel):
-    """No documentation found for this operation."""
-    dashboard: Dashboard
-    'Get dashboard by ID.'
-
-    class Arguments(BaseModel):
-        """Arguments for GetDashboard """
-        id: ID
-
-    class Meta:
-        """Meta class for GetDashboard """
-        document = 'fragment Dashboard on Dashboard {\n  id\n  name\n  __typename\n}\n\nquery GetDashboard($id: ID!) {\n  dashboard(id: $id) {\n    ...Dashboard\n    __typename\n  }\n}'
 
 class GetMeActionsQueryActions(Callable, BaseModel):
     """Represents an executable action in the system."""
@@ -3109,6 +3204,39 @@ class PrimaryActionsQuery(BaseModel):
         """Meta class for PrimaryActions """
         document = 'fragment PrimaryAction on Action {\n  name\n  id\n  hash\n  description\n  __typename\n}\n\nquery PrimaryActions($pagination: OffsetPaginationInput, $identifier: String, $ordering: [ActionOrder!], $search: String) {\n  actions(\n    ordering: $ordering\n    pagination: $pagination\n    filters: {demands: [{kind: ARGS, matches: [{at: 0, kind: STRUCTURE, identifier: $identifier}]}], search: $search}\n  ) {\n    ...PrimaryAction\n    __typename\n  }\n}'
 
+class BookingsQuery(BaseModel):
+    """ The bookings overlapping [start, end): of one thing (identifier and object), or of all."""
+    bookings: tuple[Booking, ...]
+    "When things are taken: the bookings that overlap [start, end), earliest first, of one thing (identifier and object) or of all. A booking is scheduling, not enforcement; its times are its task's."
+
+    class Arguments(BaseModel):
+        """Arguments for bookings """
+        start: datetime
+        end: datetime
+        identifier: str | None = Field(default=None)
+        object: ID | None = Field(default=None)
+
+    class Meta:
+        """Meta class for bookings """
+        document = 'fragment Booking on Booking {\n  id\n  identifier\n  object\n  start\n  end\n  task {\n    id\n    __typename\n  }\n  clashes {\n    id\n    task {\n      id\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nquery bookings($start: DateTime!, $end: DateTime!, $identifier: String, $object: ID) {\n  bookings(start: $start, end: $end, identifier: $identifier, object: $object) {\n    ...Booking\n    __typename\n  }\n}'
+
+class CalendarQuery(BaseModel):
+    """ Planned root tasks overlapping [start, end): scheduled for a time or booking something."""
+    calendar: tuple[Task, ...]
+    'The lab calendar: planned work that overlaps [start, end), earliest first. Root tasks scheduled for a time (notBefore) or booking something; runs started at once, booking nothing, are left out. Narrowed to agents, to kinds of agent (people HUMAN, apps WEBSOCKET, server agents WEBHOOK), or to tasks booking one thing (identifier, object). At most 62 days.'
+
+    class Arguments(BaseModel):
+        """Arguments for calendar """
+        start: datetime
+        end: datetime
+        agents: list[ID] | None = Field(default=None)
+        identifier: str | None = Field(default=None)
+        object: ID | None = Field(default=None)
+
+    class Meta:
+        """Meta class for calendar """
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nquery calendar($start: DateTime!, $end: DateTime!, $agents: [ID!], $identifier: String, $object: ID) {\n  calendar(\n    start: $start\n    end: $end\n    agents: $agents\n    identifier: $identifier\n    object: $object\n  ) {\n    ...Task\n    __typename\n  }\n}'
+
 class ListShortcutsQuery(BaseModel):
     """No documentation found for this operation."""
     shortcuts: tuple[ListShortcut, ...]
@@ -3257,7 +3385,7 @@ class RequestsQuery(BaseModel):
 
     class Meta:
         """Meta class for requests """
-        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  __typename\n}\n\nquery requests {\n  tasks {\n    ...Task\n    __typename\n  }\n}'
+        document = 'fragment Task on Task {\n  args\n  id\n  parent {\n    id\n    __typename\n  }\n  id\n  latestEventKind\n  policy\n  events(ordering: [{createdAt: ASC}]) {\n    id\n    returns\n    level\n    __typename\n  }\n  instructs {\n    id\n    __typename\n  }\n  reference\n  updatedAt\n  notBefore\n  durationSeconds\n  remindBeforeSeconds\n  remindedAt\n  __typename\n}\n\nquery requests {\n  tasks {\n    ...Task\n    __typename\n  }\n}'
 
 class GetEventQuery(BaseModel):
     """No documentation found for this operation."""
@@ -3824,18 +3952,17 @@ Returns:
         variables['input'] = _input
         return self.execute(CreateBlokMutation, variables).create_blok
 
-    async def amaterialize_blok(self, blok: IDCoercible, scope: MaterializationScope, dashboard: IDCoercible | None | UnsetType=UNSET, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET) -> MaterializedBlok:
+    async def amaterialize_blok(self, blok: IDCoercible, scope: MaterializationScope, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET) -> MaterializedBlok:
         """MaterializeBlok 
 
-Materialize a UI blok into a concrete instance on a dashboard.
+Materialize a UI blok: bind it to the agents it runs on.
 
 Args:
     blok: The `ID` scalar type represents a unique identifier, often used to refetch an object or as key for a cache. The ID type appears in a JSON response as a String; however, it is not intended to be human-readable. When expected as an input type, any string (such as `"4"`) or integer (such as `4`) input value will be accepted as an ID. (required)
-    dashboard: The dashboard ID to materialize the blok in. If not provided, the blok will be materialized in the default dashboard.
     agent_mappings: The agent mappings for the blok. This is used to map the blok dependencies to agents in the system.
     name: Display name of this materialization. Defaults to the blok's name.
     description: Description of this materialization. Defaults to the blok's description.
-    scope: MESSAGE: made for one chat message, to show inline in it. It is never listed, takes no dashboard, and may materialize a blok an app provides (bound to any agents).
+    scope: DASHBOARD (the default): a listed materialization a user made. MESSAGE: made for one chat message, to show inline in it. It is never listed, and may materialize a blok an app provides (bound to any agents).
 
 Returns:
     MaterializedBlok
@@ -3843,8 +3970,6 @@ Returns:
         variables: dict[str, builtins.object] = {}
         _input: dict[str, builtins.object] = {}
         _input['blok'] = blok
-        if dashboard is not UNSET:
-            _input['dashboard'] = dashboard
         if agent_mappings is not UNSET:
             _input['agentMappings'] = agent_mappings
         if name is not UNSET:
@@ -3855,18 +3980,17 @@ Returns:
         variables['input'] = _input
         return (await self.aexecute(MaterializeBlokMutation, variables)).materialize_blok
 
-    def materialize_blok(self, blok: IDCoercible, scope: MaterializationScope, dashboard: IDCoercible | None | UnsetType=UNSET, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET) -> MaterializedBlok:
+    def materialize_blok(self, blok: IDCoercible, scope: MaterializationScope, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET) -> MaterializedBlok:
         """MaterializeBlok 
 
-Materialize a UI blok into a concrete instance on a dashboard.
+Materialize a UI blok: bind it to the agents it runs on.
 
 Args:
     blok: The `ID` scalar type represents a unique identifier, often used to refetch an object or as key for a cache. The ID type appears in a JSON response as a String; however, it is not intended to be human-readable. When expected as an input type, any string (such as `"4"`) or integer (such as `4`) input value will be accepted as an ID. (required)
-    dashboard: The dashboard ID to materialize the blok in. If not provided, the blok will be materialized in the default dashboard.
     agent_mappings: The agent mappings for the blok. This is used to map the blok dependencies to agents in the system.
     name: Display name of this materialization. Defaults to the blok's name.
     description: Description of this materialization. Defaults to the blok's description.
-    scope: MESSAGE: made for one chat message, to show inline in it. It is never listed, takes no dashboard, and may materialize a blok an app provides (bound to any agents).
+    scope: DASHBOARD (the default): a listed materialization a user made. MESSAGE: made for one chat message, to show inline in it. It is never listed, and may materialize a blok an app provides (bound to any agents).
 
 Returns:
     MaterializedBlok
@@ -3874,8 +3998,6 @@ Returns:
         variables: dict[str, builtins.object] = {}
         _input: dict[str, builtins.object] = {}
         _input['blok'] = blok
-        if dashboard is not UNSET:
-            _input['dashboard'] = dashboard
         if agent_mappings is not UNSET:
             _input['agentMappings'] = agent_mappings
         if name is not UNSET:
@@ -4039,7 +4161,7 @@ Returns:
     async def aedit_blok(self, blok: IDCoercible | None | UnsetType=UNSET, materialized_blok: IDCoercible | None | UnsetType=UNSET, base: IDCoercible | None | UnsetType=UNSET, components: Iterable[ComponentNodeInput] | None | UnsetType=UNSET, source: str | None | UnsetType=UNSET, module: str | None | UnsetType=UNSET, dependencies: Iterable[AgentDependencyInput] | None | UnsetType=UNSET, args: Iterable[ArgPortInput] | None | UnsetType=UNSET, vocab: int | None | UnsetType=UNSET, catalogs: Iterable[str] | None | UnsetType=UNSET, demo: BlokDemoInput | None | UnsetType=UNSET, agent_mappings: Iterable[MappedAgentInput] | None | UnsetType=UNSET, message: str | None | UnsetType=UNSET, task: IDCoercible | None | UnsetType=UNSET, dry_run: bool | None | UnsetType=UNSET) -> BlokEdit:
         """EditBlok 
 
-Edit a blok as one new revision on top of the head the editor read: on the blok itself (an editor of the blok), or through a materialization, with its bindings there (an assistant at a dashboard). A provided blok is forked first. With dryRun, every check runs and nothing is kept.
+Edit a blok as one new revision on top of the head the editor read: on the blok itself (an editor of the blok), or through a materialization, with its bindings there (an assistant beside it). A provided blok is forked first. With dryRun, every check runs and nothing is kept.
 
 Args:
     blok: The blok to edit, as an editor of the blok itself does. Send it or `materialized_blok`, not both.
@@ -4099,7 +4221,7 @@ Returns:
     def edit_blok(self, blok: IDCoercible | None | UnsetType=UNSET, materialized_blok: IDCoercible | None | UnsetType=UNSET, base: IDCoercible | None | UnsetType=UNSET, components: Iterable[ComponentNodeInput] | None | UnsetType=UNSET, source: str | None | UnsetType=UNSET, module: str | None | UnsetType=UNSET, dependencies: Iterable[AgentDependencyInput] | None | UnsetType=UNSET, args: Iterable[ArgPortInput] | None | UnsetType=UNSET, vocab: int | None | UnsetType=UNSET, catalogs: Iterable[str] | None | UnsetType=UNSET, demo: BlokDemoInput | None | UnsetType=UNSET, agent_mappings: Iterable[MappedAgentInput] | None | UnsetType=UNSET, message: str | None | UnsetType=UNSET, task: IDCoercible | None | UnsetType=UNSET, dry_run: bool | None | UnsetType=UNSET) -> BlokEdit:
         """EditBlok 
 
-Edit a blok as one new revision on top of the head the editor read: on the blok itself (an editor of the blok), or through a materialization, with its bindings there (an assistant at a dashboard). A provided blok is forked first. With dryRun, every check runs and nothing is kept.
+Edit a blok as one new revision on top of the head the editor read: on the blok itself (an editor of the blok), or through a materialization, with its bindings there (an assistant beside it). A provided blok is forked first. With dryRun, every check runs and nothing is kept.
 
 Args:
     blok: The blok to edit, as an editor of the blok itself does. Send it or `materialized_blok`, not both.
@@ -4381,44 +4503,6 @@ Returns:
         _input['widgetDefaults'] = widget_defaults
         variables['input'] = _input
         return self.execute(RegisterModuleMutation, variables).register_module
-
-    async def acreate_dashboard(self, name: str, bloks: Iterable[str]) -> Dashboard:
-        """CreateDashboard 
-
-Create a dashboard layout.
-
-Args:
-    name: The name of the dashboard.
-    bloks: The list of blok IDs to include in the dashboard.
-
-Returns:
-    Dashboard
-"""
-        variables: dict[str, builtins.object] = {}
-        _input: dict[str, builtins.object] = {}
-        _input['name'] = name
-        _input['bloks'] = bloks
-        variables['input'] = _input
-        return (await self.aexecute(CreateDashboardMutation, variables)).create_dashboard
-
-    def create_dashboard(self, name: str, bloks: Iterable[str]) -> Dashboard:
-        """CreateDashboard 
-
-Create a dashboard layout.
-
-Args:
-    name: The name of the dashboard.
-    bloks: The list of blok IDs to include in the dashboard.
-
-Returns:
-    Dashboard
-"""
-        variables: dict[str, builtins.object] = {}
-        _input: dict[str, builtins.object] = {}
-        _input['name'] = name
-        _input['bloks'] = bloks
-        variables['input'] = _input
-        return self.execute(CreateDashboardMutation, variables).create_dashboard
 
     async def arequest_media_upload(self, original_file_name: str, file_size: int, content_type: str | None | UnsetType=UNSET) -> MediaUploadGrant:
         """RequestMediaUpload 
@@ -5532,36 +5616,6 @@ Returns:
         variables: dict[str, builtins.object] = {}
         return self.execute(BaseCatalogQuery, variables).base_catalog
 
-    async def aget_dashboard(self, id: IDCoercible) -> Dashboard:
-        """GetDashboard 
-
-Get dashboard by ID.
-
-Args:
-    id (ID): No description
-
-Returns:
-    Dashboard
-"""
-        variables: dict[str, builtins.object] = {}
-        variables['id'] = id
-        return (await self.aexecute(GetDashboardQuery, variables)).dashboard
-
-    def get_dashboard(self, id: IDCoercible) -> Dashboard:
-        """GetDashboard 
-
-Get dashboard by ID.
-
-Args:
-    id (ID): No description
-
-Returns:
-    Dashboard
-"""
-        variables: dict[str, builtins.object] = {}
-        variables['id'] = id
-        return self.execute(GetDashboardQuery, variables).dashboard
-
     async def aget_me_actions(self) -> tuple[GetMeActionsQueryActions, ...]:
         """GetMeActions 
 
@@ -5933,6 +5987,100 @@ Returns:
         if search is not UNSET:
             variables['search'] = search
         return self.execute(PrimaryActionsQuery, variables).actions
+
+    async def abookings(self, start: datetime, end: datetime, identifier: str | None | UnsetType=UNSET, object: IDCoercible | None | UnsetType=UNSET) -> tuple[Booking, ...]:
+        """bookings 
+ The bookings overlapping [start, end): of one thing (identifier and object), or of all.
+
+Args:
+    start (datetime): No description
+    end (datetime): No description
+    identifier (str | None, optional): No description. 
+    object (ID | None, optional): No description. 
+
+Returns:
+    list[Booking]
+"""
+        variables: dict[str, builtins.object] = {}
+        variables['start'] = start
+        variables['end'] = end
+        if identifier is not UNSET:
+            variables['identifier'] = identifier
+        if object is not UNSET:
+            variables['object'] = object
+        return (await self.aexecute(BookingsQuery, variables)).bookings
+
+    def bookings(self, start: datetime, end: datetime, identifier: str | None | UnsetType=UNSET, object: IDCoercible | None | UnsetType=UNSET) -> tuple[Booking, ...]:
+        """bookings 
+ The bookings overlapping [start, end): of one thing (identifier and object), or of all.
+
+Args:
+    start (datetime): No description
+    end (datetime): No description
+    identifier (str | None, optional): No description. 
+    object (ID | None, optional): No description. 
+
+Returns:
+    list[Booking]
+"""
+        variables: dict[str, builtins.object] = {}
+        variables['start'] = start
+        variables['end'] = end
+        if identifier is not UNSET:
+            variables['identifier'] = identifier
+        if object is not UNSET:
+            variables['object'] = object
+        return self.execute(BookingsQuery, variables).bookings
+
+    async def acalendar(self, start: datetime, end: datetime, agents: list[IDCoercible] | None | UnsetType=UNSET, identifier: str | None | UnsetType=UNSET, object: IDCoercible | None | UnsetType=UNSET) -> tuple[Task, ...]:
+        """calendar 
+ Planned root tasks overlapping [start, end): scheduled for a time or booking something.
+
+Args:
+    start (datetime): No description
+    end (datetime): No description
+    agents (list[ID] | None, optional): No description. 
+    identifier (str | None, optional): No description. 
+    object (ID | None, optional): No description. 
+
+Returns:
+    list[Task]
+"""
+        variables: dict[str, builtins.object] = {}
+        variables['start'] = start
+        variables['end'] = end
+        if agents is not UNSET:
+            variables['agents'] = agents
+        if identifier is not UNSET:
+            variables['identifier'] = identifier
+        if object is not UNSET:
+            variables['object'] = object
+        return (await self.aexecute(CalendarQuery, variables)).calendar
+
+    def calendar(self, start: datetime, end: datetime, agents: list[IDCoercible] | None | UnsetType=UNSET, identifier: str | None | UnsetType=UNSET, object: IDCoercible | None | UnsetType=UNSET) -> tuple[Task, ...]:
+        """calendar 
+ Planned root tasks overlapping [start, end): scheduled for a time or booking something.
+
+Args:
+    start (datetime): No description
+    end (datetime): No description
+    agents (list[ID] | None, optional): No description. 
+    identifier (str | None, optional): No description. 
+    object (ID | None, optional): No description. 
+
+Returns:
+    list[Task]
+"""
+        variables: dict[str, builtins.object] = {}
+        variables['start'] = start
+        variables['end'] = end
+        if agents is not UNSET:
+            variables['agents'] = agents
+        if identifier is not UNSET:
+            variables['identifier'] = identifier
+        if object is not UNSET:
+            variables['object'] = object
+        return self.execute(CalendarQuery, variables).calendar
 
     async def alist_shortcuts(self, pagination: OffsetPaginationInput | None | UnsetType=UNSET, filters: ShortcutFilter | None | UnsetType=UNSET, ordering: list[ShortcutOrder] | None | UnsetType=UNSET) -> tuple[ListShortcut, ...]:
         """ListShortcuts 
@@ -6704,7 +6852,161 @@ Returns:
         variables['input'] = _input
         return self.execute(RevokeAllowanceMutation, variables).revoke_allowance
 
-    async def aassign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET) -> Task:
+    async def areschedule(self, task: IDCoercible, not_before: datetime, duration_seconds: int | None | UnsetType=UNSET) -> Task:
+        """reschedule 
+ Move a scheduled task that has not been dispatched yet.
+
+Args:
+    task: The scheduled task
+    not_before: When it should run instead
+    duration_seconds: A new duration, in seconds; not set keeps it
+
+Returns:
+    Task
+"""
+        variables: dict[str, builtins.object] = {}
+        _input: dict[str, builtins.object] = {}
+        _input['task'] = task
+        _input['notBefore'] = not_before
+        if duration_seconds is not UNSET:
+            _input['durationSeconds'] = duration_seconds
+        variables['input'] = _input
+        return (await self.aexecute(RescheduleMutation, variables)).reschedule
+
+    def reschedule(self, task: IDCoercible, not_before: datetime, duration_seconds: int | None | UnsetType=UNSET) -> Task:
+        """reschedule 
+ Move a scheduled task that has not been dispatched yet.
+
+Args:
+    task: The scheduled task
+    not_before: When it should run instead
+    duration_seconds: A new duration, in seconds; not set keeps it
+
+Returns:
+    Task
+"""
+        variables: dict[str, builtins.object] = {}
+        _input: dict[str, builtins.object] = {}
+        _input['task'] = task
+        _input['notBefore'] = not_before
+        if duration_seconds is not UNSET:
+            _input['durationSeconds'] = duration_seconds
+        variables['input'] = _input
+        return self.execute(RescheduleMutation, variables).reschedule
+
+    async def areassign(self, task: IDCoercible, agent: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET) -> Task:
+        """reassign 
+ Give a scheduled task that has not been dispatched yet to another agent.
+
+Args:
+    task: The scheduled task
+    agent: The agent to take it: its implementation of the task's action
+    implementation: The implementation to take it, of the task's action
+
+Returns:
+    Task
+"""
+        variables: dict[str, builtins.object] = {}
+        _input: dict[str, builtins.object] = {}
+        _input['task'] = task
+        if agent is not UNSET:
+            _input['agent'] = agent
+        if implementation is not UNSET:
+            _input['implementation'] = implementation
+        variables['input'] = _input
+        return (await self.aexecute(ReassignMutation, variables)).reassign
+
+    def reassign(self, task: IDCoercible, agent: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET) -> Task:
+        """reassign 
+ Give a scheduled task that has not been dispatched yet to another agent.
+
+Args:
+    task: The scheduled task
+    agent: The agent to take it: its implementation of the task's action
+    implementation: The implementation to take it, of the task's action
+
+Returns:
+    Task
+"""
+        variables: dict[str, builtins.object] = {}
+        _input: dict[str, builtins.object] = {}
+        _input['task'] = task
+        if agent is not UNSET:
+            _input['agent'] = agent
+        if implementation is not UNSET:
+            _input['implementation'] = implementation
+        variables['input'] = _input
+        return self.execute(ReassignMutation, variables).reassign
+
+    async def aadd_task_trigger(self, task: IDCoercible, trigger: TaskTriggerInput) -> TaskTrigger:
+        """addTaskTrigger 
+
+Add a trigger to a task that is not done: what a signal about its argument or booked thing does to it. Its caller may, and a coordinator (rekuest_coordinator) for anyone's.
+
+Args:
+    task: The task
+    trigger: What a signal does to the task: hold, reassign, cancel, interrupt or pause it. (required)
+
+Returns:
+    TaskTrigger
+"""
+        variables: dict[str, builtins.object] = {}
+        _input: dict[str, builtins.object] = {}
+        _input['task'] = task
+        _input['trigger'] = trigger
+        variables['input'] = _input
+        return (await self.aexecute(AddTaskTriggerMutation, variables)).add_task_trigger
+
+    def add_task_trigger(self, task: IDCoercible, trigger: TaskTriggerInput) -> TaskTrigger:
+        """addTaskTrigger 
+
+Add a trigger to a task that is not done: what a signal about its argument or booked thing does to it. Its caller may, and a coordinator (rekuest_coordinator) for anyone's.
+
+Args:
+    task: The task
+    trigger: What a signal does to the task: hold, reassign, cancel, interrupt or pause it. (required)
+
+Returns:
+    TaskTrigger
+"""
+        variables: dict[str, builtins.object] = {}
+        _input: dict[str, builtins.object] = {}
+        _input['task'] = task
+        _input['trigger'] = trigger
+        variables['input'] = _input
+        return self.execute(AddTaskTriggerMutation, variables).add_task_trigger
+
+    async def aremove_task_trigger(self, id: IDCoercible) -> ID:
+        """removeTaskTrigger 
+
+Remove a task's trigger. Its caller may, and a coordinator for anyone's.
+
+Args:
+    id (ID): No description
+
+Returns:
+    ID
+"""
+        variables: dict[str, builtins.object] = {}
+        variables['id'] = id
+        return (await self.aexecute(RemoveTaskTriggerMutation, variables)).remove_task_trigger
+
+    def remove_task_trigger(self, id: IDCoercible) -> ID:
+        """removeTaskTrigger 
+
+Remove a task's trigger. Its caller may, and a coordinator for anyone's.
+
+Args:
+    id (ID): No description
+
+Returns:
+    ID
+"""
+        variables: dict[str, builtins.object] = {}
+        variables['id'] = id
+        return self.execute(RemoveTaskTriggerMutation, variables).remove_task_trigger
+
+    async def aassign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
         """assign 
 
 Assign a task to an agent.
@@ -6728,6 +7030,11 @@ Args:
     on_lost: What to do with the task should its agent be lost while it runs: FAIL, RESUME (workflows) or RESTART (idempotent actions). Not set, a workflow resumes from what it recorded and anything else ends LOST.
     max_resumes: How often the task may be sent again (resumed or restarted) after its agent was lost, before it ends LOST after all. Not set, the server's own limit applies; 0 is never.
     space: The space (in the caller's organization) the run is started in: where a client draws the action's overlay over the placed agents (`Task.space`). Only a UI reads it; nothing runs differently. Honoured on a root only.
+    duration_seconds: How long the task is expected to take, in seconds. Not set, the implementation's estimate (else an hour) for a scheduled task.
+    remind_before_seconds: A scheduled task reminds this long before it starts (an UPCOMING log event its caller and doer see). Not set, 15 minutes; 0 never.
+    resources: What the task occupies while it runs (e.g. a setup): booked for its time. A booking is scheduling, not enforcement.
+    schedule_policy: What to do when something it books is taken and it should run now: NOW_ONLY (the default) refuses, ALLOW_SCHEDULE schedules it at the first time everything is free.
+    triggers: What signals do to this task: hold it, reassign, cancel, interrupt or pause it. More can be added later.
 
 Returns:
     Task
@@ -6768,10 +7075,20 @@ Returns:
             _input['maxResumes'] = max_resumes
         if space is not UNSET:
             _input['space'] = space
+        if duration_seconds is not UNSET:
+            _input['durationSeconds'] = duration_seconds
+        if remind_before_seconds is not UNSET:
+            _input['remindBeforeSeconds'] = remind_before_seconds
+        if resources is not UNSET:
+            _input['resources'] = resources
+        if schedule_policy is not UNSET:
+            _input['schedulePolicy'] = schedule_policy
+        if triggers is not UNSET:
+            _input['triggers'] = triggers
         variables['input'] = _input
         return (await self.aexecute(AssignMutation, variables)).assign
 
-    def assign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET) -> Task:
+    def assign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
         """assign 
 
 Assign a task to an agent.
@@ -6795,6 +7112,11 @@ Args:
     on_lost: What to do with the task should its agent be lost while it runs: FAIL, RESUME (workflows) or RESTART (idempotent actions). Not set, a workflow resumes from what it recorded and anything else ends LOST.
     max_resumes: How often the task may be sent again (resumed or restarted) after its agent was lost, before it ends LOST after all. Not set, the server's own limit applies; 0 is never.
     space: The space (in the caller's organization) the run is started in: where a client draws the action's overlay over the placed agents (`Task.space`). Only a UI reads it; nothing runs differently. Honoured on a root only.
+    duration_seconds: How long the task is expected to take, in seconds. Not set, the implementation's estimate (else an hour) for a scheduled task.
+    remind_before_seconds: A scheduled task reminds this long before it starts (an UPCOMING log event its caller and doer see). Not set, 15 minutes; 0 never.
+    resources: What the task occupies while it runs (e.g. a setup): booked for its time. A booking is scheduling, not enforcement.
+    schedule_policy: What to do when something it books is taken and it should run now: NOW_ONLY (the default) refuses, ALLOW_SCHEDULE schedules it at the first time everything is free.
+    triggers: What signals do to this task: hold it, reassign, cancel, interrupt or pause it. More can be added later.
 
 Returns:
     Task
@@ -6835,6 +7157,16 @@ Returns:
             _input['maxResumes'] = max_resumes
         if space is not UNSET:
             _input['space'] = space
+        if duration_seconds is not UNSET:
+            _input['durationSeconds'] = duration_seconds
+        if remind_before_seconds is not UNSET:
+            _input['remindBeforeSeconds'] = remind_before_seconds
+        if resources is not UNSET:
+            _input['resources'] = resources
+        if schedule_policy is not UNSET:
+            _input['schedulePolicy'] = schedule_policy
+        if triggers is not UNSET:
+            _input['triggers'] = triggers
         variables['input'] = _input
         return self.execute(AssignMutation, variables).assign
 
