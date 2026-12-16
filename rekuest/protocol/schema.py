@@ -47,6 +47,7 @@ class AgentKind(str, Enum):
     WEBSOCKET = 'WEBSOCKET'
     WEBHOOK = 'WEBHOOK'
     HUMAN = 'HUMAN'
+    THING = 'THING'
     __str__ = str.__str__
 
 class AssignWidgetKind(str, Enum):
@@ -291,6 +292,9 @@ class AgentFilter(BaseModel):
     client_id: str | None = Field(validation_alias=AliasChoices('client_id', 'clientId'), serialization_alias='clientId', default=None, description='Filter by client ID of the app the agent is registered to')
     available: bool | None = Field(default=None, description="Agents that can receive work now: a webhook agent, or a connected one with a fresh heartbeat (takt's rule).")
     connected: bool | None = Field(default=None, description='Agents with a live connection (true): connected, with a fresh heartbeat. False keeps every other agent, webhook agents included. Unlike `available`, a webhook agent is never connected.')
+    exclude_kinds: tuple[AgentKind, ...] | None = Field(validation_alias=AliasChoices('exclude_kinds', 'excludeKinds'), serialization_alias='excludeKinds', default=None, description='Leave out agents of these kinds (THING: things)')
+    label: str | None = Field(default=None, description='Things whose label contains this (case-insensitive)')
+    made_from: str | None = Field(validation_alias=AliasChoices('made_from', 'madeFrom'), serialization_alias='madeFrom', default=None, description='Things made from the design with this hash')
     kind: AgentKind | None = Field(default=None, description='Filter by the kind of agent (websocket, webhook, ...)')
     supervisor: str | None = Field(default=None, description="Agents whose client this app provisioned (e.g. 'plugin_engine'), as lok signed it into their token.")
     supervised: bool | None = Field(default=None, description='Agents whose client an app provisioned (true), or nobody (false), as of their last registration.')
@@ -501,6 +505,7 @@ class DependencyTreeInput(BaseModel):
     """An assign's dependencies, to resolve without assigning."""
     implementation: ID = Field(description='The implementation an assign would target.')
     dependencies: tuple[ResolvedDependencyInput, ...] | None = Field(default=None, description='The overwrites the assign would carry.')
+    slot_bindings: tuple['SlotBindingInput', ...] | None = Field(validation_alias=AliasChoices('slot_bindings', 'slotBindings'), serialization_alias='slotBindings', default=None, description='The slots it would carry for its slot params.')
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class EditBlokInput(BaseModel):
@@ -717,9 +722,15 @@ class ResetPlacementInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class ResourceInput(BaseModel):
-    """A thing a task occupies while it runs."""
-    identifier: str = Field(description='The structure identifier, e.g. @mikro/setup')
-    object: ID = Field(description="The object's id within its structure")
+    """What a task occupies while it runs: a booking profile, an agent (a person: asked; a thing), or a structure object (the profile linking it, if one does)."""
+    resource: ID | None = Field(default=None, description='A booking profile by id')
+    agent: ID | None = Field(default=None, description='An agent by id: a person, a thing, an instrument')
+    identifier: str | None = Field(default=None, description='The structure identifier, e.g. @mikro/setup')
+    object: ID | None = Field(default=None, description="The object's id within its structure")
+    must_confirm: Annotated[bool | None, GraphQLDefault('False')] = Field(validation_alias=AliasChoices('must_confirm', 'mustConfirm'), serialization_alias='mustConfirm', default=None, description='A person: hold the task at its time unless they accepted')
+    'A person: hold the task at its time unless they accepted\nDefault: False'
+    accepted: Annotated[bool | None, GraphQLDefault('False')] = Field(default=None, description='A person: book them as accepted (coordinators only: a roster)')
+    'A person: book them as accepted (coordinators only: a roster)\nDefault: False'
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class RevertBlokInput(BaseModel):
@@ -790,6 +801,12 @@ class ShortcutOrderPinned(BaseModel):
     pinned: Ordering = Field(description='Pinned for the caller (an admin bound it to them, or to where they call from) first (DESC) or last (ASC). Put it before `assignable`, which adds the tie-break.')
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 ShortcutOrder = ShortcutOrderName | ShortcutOrderAssignable | ShortcutOrderPinned
+
+class SlotBindingInput(BaseModel):
+    """The slot picked for a slot param."""
+    key: str = Field(description='The slot param')
+    slot: ID = Field(description="The slot's id")
+    model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class StrFilterLookup(BaseModel):
     """No documentation"""
@@ -879,6 +896,7 @@ CatalogChildPortInput.model_rebuild()
 CatalogComponentInput.model_rebuild()
 CatalogOperationInput.model_rebuild()
 CreateShortcutInput.model_rebuild()
+DependencyTreeInput.model_rebuild()
 ImplementationActionFilter.model_rebuild()
 ImplementationAgentFilter.model_rebuild()
 ImplementationFilter.model_rebuild()

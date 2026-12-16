@@ -2,11 +2,11 @@
     
 import builtins
 from arkitekt_runtime.types import AssignInput, CancelInput, DecideInput, HoldRemember, HookInput, MappedAgentInput, PauseInput, ResolvedDependencyInput, ResumeInput, StateRequirementInput, TaskEventKind, TaskPolicy
-from arkitekt_spec.actions import ActionDemandInput, ActionKind, AgentDependencyInput, ArgPortInput, AssetInput, AssetKind, BlokDemoInput, BlokImplementationInput, ComponentNodeInput, DefinitionInput, EffectKind, ImplementAgentInput, ImplementationInput, LockImplementationInput, PortKind, RequiresInput, StateImplementationInput
+from arkitekt_spec.actions import ActionDemandInput, ActionKind, AgentDependencyInput, AgentSlotInput, ArgPortInput, AssetInput, AssetKind, BlokDemoInput, BlokImplementationInput, ComponentNodeInput, DefinitionInput, EffectKind, ImplementAgentInput, ImplementationInput, LockImplementationInput, PortKind, RequiresInput, StateImplementationInput
 from datetime import datetime
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from rath.scalars import ID, IDCoercible
-from rekuest.protocol.schema import ActionBlokPhase, ActionFilter, ActionOrder, AddTaskTriggerInput, AgentFilter, AgentInput, AgentKind, AllowActionInput, AssignWidgetKind, BlokAgentMappingInput, CatalogComponentInput, CatalogOperationInput, CollectInput, ComponentContext, CreateAssetInput, CreateBlokInput, CreateHigherOrderImplementationInput, CreateShortcutInput, CreateTestCaseInput, CreateTestResultInput, DependencyTreeInput, DiagnosticLevel, EditBlokInput, FinishMediaUploadInput, ForkBlokInput, ImplementationFilter, InquireInput, InterruptInput, JSONPatchOperation, LocalKind, LogLevel, MaterializationScope, MaterializeBlokInput, OffsetPaginationInput, OnLost, PinInput, PinMaterializedBlokRevisionInput, ReassignInput, RegisterModuleInput, RequestAssetUploadInput, RequestMediaAccessInput, RequestMediaUploadInput, RescheduleInput, ResetPlacementInput, ResourceInput, ReturnWidgetKind, RevertBlokInput, RevokeAllowanceInput, SavePlacementInput, SchedulePolicy, ShelveInMemoryDrawerInput, ShortcutBindingsInput, ShortcutFilter, ShortcutOrder, SignalKind, TaskInstructKind, TaskStatus, TaskTriggerInput, TaskTriggerReaction, ToolboxFilter, ToolboxOrder, UnshelveMemoryDrawerInput, UpdateBlokInput, UpdateMaterializedBlokInput, WidgetDefaultInput
+from rekuest.protocol.schema import ActionBlokPhase, ActionFilter, ActionOrder, AddTaskTriggerInput, AgentFilter, AgentInput, AgentKind, AllowActionInput, AssignWidgetKind, BlokAgentMappingInput, CatalogComponentInput, CatalogOperationInput, CollectInput, ComponentContext, CreateAssetInput, CreateBlokInput, CreateHigherOrderImplementationInput, CreateShortcutInput, CreateTestCaseInput, CreateTestResultInput, DependencyTreeInput, DiagnosticLevel, EditBlokInput, FinishMediaUploadInput, ForkBlokInput, ImplementationFilter, InquireInput, InterruptInput, JSONPatchOperation, LocalKind, LogLevel, MaterializationScope, MaterializeBlokInput, OffsetPaginationInput, OnLost, PinInput, PinMaterializedBlokRevisionInput, ReassignInput, RegisterModuleInput, RequestAssetUploadInput, RequestMediaAccessInput, RequestMediaUploadInput, RescheduleInput, ResetPlacementInput, ResourceInput, ReturnWidgetKind, RevertBlokInput, RevokeAllowanceInput, SavePlacementInput, SchedulePolicy, ShelveInMemoryDrawerInput, ShortcutBindingsInput, ShortcutFilter, ShortcutOrder, SignalKind, SlotBindingInput, TaskInstructKind, TaskStatus, TaskTriggerInput, TaskTriggerReaction, ToolboxFilter, ToolboxOrder, UnshelveMemoryDrawerInput, UpdateBlokInput, UpdateMaterializedBlokInput, WidgetDefaultInput
 from rekuest.scalars import ActionHash, Args, Identifier, JSONSerializable, MediaLike
 from rekuest.traits.action import Callable
 from typing import Annotated, Any, AsyncIterator, ClassVar, Iterable, Iterator, Literal
@@ -627,7 +627,7 @@ class Booking(BaseModel):
     task: BookingTask
     'The task that occupies it.'
     clashes: tuple[BookingClashes, ...]
-    'Other bookings of the same thing that overlap this one.'
+    'Other bookings of the same thing (its resource, or the same identifier and object) that overlap this one; overbooked says whether that is more than it holds.'
     model_config = ConfigDict(frozen=True)
 
     class Meta:
@@ -2645,7 +2645,7 @@ class SavePlacementMutationSavePlacement(BaseModel):
     role: str
     'The dependency key the agent was placed under when its pose was kept.'
     affine_matrix: Args | None = Field(default=None, alias='affineMatrix')
-    'Where the agent stands: a 4x4 affine matrix, row-major, in meters with Y up.'
+    'Where the agent stands: a 4x4 affine matrix, row-major, in meters with Y up; relative to `on` when it sits on another agent.'
     agent: SavePlacementMutationSavePlacementAgent
     model_config = ConfigDict(frozen=True)
 
@@ -3207,7 +3207,7 @@ class PrimaryActionsQuery(BaseModel):
 class BookingsQuery(BaseModel):
     """ The bookings overlapping [start, end): of one thing (identifier and object), or of all."""
     bookings: tuple[Booking, ...]
-    "When things are taken: the bookings that overlap [start, end), earliest first, of one thing (identifier and object) or of all. A booking is scheduling, not enforcement; its times are its task's."
+    "When things are taken: the bookings that overlap [start, end), earliest first, of one thing (identifier and object), of one resource, or of all. A booking is scheduling, not enforcement; its times are its task's."
 
     class Arguments(BaseModel):
         """Arguments for bookings """
@@ -3303,7 +3303,7 @@ class SpaceByReferenceQuerySpaceByReferencePlacements(BaseModel):
     role: str
     'The dependency key the agent was placed under when its pose was kept.'
     affine_matrix: Args | None = Field(default=None, alias='affineMatrix')
-    'Where the agent stands: a 4x4 affine matrix, row-major, in meters with Y up.'
+    'Where the agent stands: a 4x4 affine matrix, row-major, in meters with Y up; relative to `on` when it sits on another agent.'
     agent: SpaceByReferenceQuerySpaceByReferencePlacementsAgent
     model_config = ConfigDict(frozen=True)
 
@@ -3686,7 +3686,7 @@ Returns:
         variables['input'] = _input
         return self.execute(EnsureAgentMutation, variables).ensure_agent
 
-    async def aimplement_agent(self, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET, states: Iterable[StateImplementationInput] | None | UnsetType=UNSET, implementations: Iterable[ImplementationInput] | None | UnsetType=UNSET, locks: Iterable[LockImplementationInput] | None | UnsetType=UNSET, bloks: Iterable[BlokImplementationInput] | None | UnsetType=UNSET, assets: Iterable[AssetInput] | None | UnsetType=UNSET, hash: str | None | UnsetType=UNSET) -> Agent:
+    async def aimplement_agent(self, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET, states: Iterable[StateImplementationInput] | None | UnsetType=UNSET, implementations: Iterable[ImplementationInput] | None | UnsetType=UNSET, locks: Iterable[LockImplementationInput] | None | UnsetType=UNSET, bloks: Iterable[BlokImplementationInput] | None | UnsetType=UNSET, assets: Iterable[AssetInput] | None | UnsetType=UNSET, slots: Iterable[AgentSlotInput] | None | UnsetType=UNSET, hash: str | None | UnsetType=UNSET) -> Agent:
         """ImplementAgent 
 
 Implement an agent with given states and implementations. This is used to set up an agent with its initial configuration and capabilities.
@@ -3699,6 +3699,7 @@ Args:
     locks: The locks of the agent. This is used to specify which resources the agent needs to run
     bloks: The blocks of the agent. This is used to specify the initial blocks of the agent
     assets: The files the agent brings with it, by name. The agent uploads the ones the server does not hold yet.
+    slots: Its slots: places on it to put one thing each. Replaces the ones it declared before.
     hash: A unique hash of the agent definition. An agent can use this hash to check if its definition has changed and if it needs to update its implementations and states. This is used to optimize the update process by only updating the implementations and states that have changed.
 
 Returns:
@@ -3720,12 +3721,14 @@ Returns:
             _input['bloks'] = bloks
         if assets is not UNSET:
             _input['assets'] = assets
+        if slots is not UNSET:
+            _input['slots'] = slots
         if hash is not UNSET:
             _input['hash'] = hash
         variables['input'] = _input
         return (await self.aexecute(ImplementAgentMutation, variables)).implement_agent
 
-    def implement_agent(self, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET, states: Iterable[StateImplementationInput] | None | UnsetType=UNSET, implementations: Iterable[ImplementationInput] | None | UnsetType=UNSET, locks: Iterable[LockImplementationInput] | None | UnsetType=UNSET, bloks: Iterable[BlokImplementationInput] | None | UnsetType=UNSET, assets: Iterable[AssetInput] | None | UnsetType=UNSET, hash: str | None | UnsetType=UNSET) -> Agent:
+    def implement_agent(self, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET, states: Iterable[StateImplementationInput] | None | UnsetType=UNSET, implementations: Iterable[ImplementationInput] | None | UnsetType=UNSET, locks: Iterable[LockImplementationInput] | None | UnsetType=UNSET, bloks: Iterable[BlokImplementationInput] | None | UnsetType=UNSET, assets: Iterable[AssetInput] | None | UnsetType=UNSET, slots: Iterable[AgentSlotInput] | None | UnsetType=UNSET, hash: str | None | UnsetType=UNSET) -> Agent:
         """ImplementAgent 
 
 Implement an agent with given states and implementations. This is used to set up an agent with its initial configuration and capabilities.
@@ -3738,6 +3741,7 @@ Args:
     locks: The locks of the agent. This is used to specify which resources the agent needs to run
     bloks: The blocks of the agent. This is used to specify the initial blocks of the agent
     assets: The files the agent brings with it, by name. The agent uploads the ones the server does not hold yet.
+    slots: Its slots: places on it to put one thing each. Replaces the ones it declared before.
     hash: A unique hash of the agent definition. An agent can use this hash to check if its definition has changed and if it needs to update its implementations and states. This is used to optimize the update process by only updating the implementations and states that have changed.
 
 Returns:
@@ -3759,6 +3763,8 @@ Returns:
             _input['bloks'] = bloks
         if assets is not UNSET:
             _input['assets'] = assets
+        if slots is not UNSET:
+            _input['slots'] = slots
         if hash is not UNSET:
             _input['hash'] = hash
         variables['input'] = _input
@@ -5748,13 +5754,14 @@ Returns:
         variables['methodKey'] = method_key
         return self.execute(ResolvedImplementationsQuery, variables).resolved_implementations
 
-    async def adependency_tree(self, implementation: IDCoercible, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET) -> DependencyTreeQueryDependencyTree:
+    async def adependency_tree(self, implementation: IDCoercible, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, slot_bindings: Iterable[SlotBindingInput] | None | UnsetType=UNSET) -> DependencyTreeQueryDependencyTree:
         """DependencyTree 
  A dry run of an assign's dependency resolution: what would be bound, and why not.
 
 Args:
     implementation: The implementation an assign would target.
     dependencies: The overwrites the assign would carry.
+    slot_bindings: The slots it would carry for its slot params.
 
 Returns:
     DependencyTreeQueryDependencyTree
@@ -5764,16 +5771,19 @@ Returns:
         _input['implementation'] = implementation
         if dependencies is not UNSET:
             _input['dependencies'] = dependencies
+        if slot_bindings is not UNSET:
+            _input['slotBindings'] = slot_bindings
         variables['input'] = _input
         return (await self.aexecute(DependencyTreeQuery, variables)).dependency_tree
 
-    def dependency_tree(self, implementation: IDCoercible, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET) -> DependencyTreeQueryDependencyTree:
+    def dependency_tree(self, implementation: IDCoercible, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, slot_bindings: Iterable[SlotBindingInput] | None | UnsetType=UNSET) -> DependencyTreeQueryDependencyTree:
         """DependencyTree 
  A dry run of an assign's dependency resolution: what would be bound, and why not.
 
 Args:
     implementation: The implementation an assign would target.
     dependencies: The overwrites the assign would carry.
+    slot_bindings: The slots it would carry for its slot params.
 
 Returns:
     DependencyTreeQueryDependencyTree
@@ -5783,6 +5793,8 @@ Returns:
         _input['implementation'] = implementation
         if dependencies is not UNSET:
             _input['dependencies'] = dependencies
+        if slot_bindings is not UNSET:
+            _input['slotBindings'] = slot_bindings
         variables['input'] = _input
         return self.execute(DependencyTreeQuery, variables).dependency_tree
 
@@ -7006,7 +7018,7 @@ Returns:
         variables['id'] = id
         return self.execute(RemoveTaskTriggerMutation, variables).remove_task_trigger
 
-    async def aassign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
+    async def aassign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, slot_bindings: Iterable[SlotBindingInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
         """assign 
 
 Assign a task to an agent.
@@ -7023,6 +7035,7 @@ Args:
     reference: The reference of the task. This is used to identify the task in the system.
     capture: Whether to capture the task.
     dependencies: The dependencies of the task. This maps dependency keys to implementation IDs.
+    slot_bindings: The slot picked for each slot param of the implementation; every one must be.
     step: Whether the task should step. Ie. go to the next breakpoint
     not_before: Hold the task back until then: it is persisted now but only dispatched once due. A time in the past (or none) dispatches immediately.
     policy: Whether the work the agents ask for under this task waits for a person: ASK (the default) holds every child an agent assigns until someone approves it, AUTO runs it without asking (auto-mode). Honoured on a root only: a child always takes its parent's.
@@ -7061,6 +7074,8 @@ Returns:
         _input['capture'] = capture
         if dependencies is not UNSET:
             _input['dependencies'] = dependencies
+        if slot_bindings is not UNSET:
+            _input['slotBindings'] = slot_bindings
         if step is not UNSET:
             _input['step'] = step
         if not_before is not UNSET:
@@ -7088,7 +7103,7 @@ Returns:
         variables['input'] = _input
         return (await self.aexecute(AssignMutation, variables)).assign
 
-    def assign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
+    def assign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, slot_bindings: Iterable[SlotBindingInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
         """assign 
 
 Assign a task to an agent.
@@ -7105,6 +7120,7 @@ Args:
     reference: The reference of the task. This is used to identify the task in the system.
     capture: Whether to capture the task.
     dependencies: The dependencies of the task. This maps dependency keys to implementation IDs.
+    slot_bindings: The slot picked for each slot param of the implementation; every one must be.
     step: Whether the task should step. Ie. go to the next breakpoint
     not_before: Hold the task back until then: it is persisted now but only dispatched once due. A time in the past (or none) dispatches immediately.
     policy: Whether the work the agents ask for under this task waits for a person: ASK (the default) holds every child an agent assigns until someone approves it, AUTO runs it without asking (auto-mode). Honoured on a root only: a child always takes its parent's.
@@ -7143,6 +7159,8 @@ Returns:
         _input['capture'] = capture
         if dependencies is not UNSET:
             _input['dependencies'] = dependencies
+        if slot_bindings is not UNSET:
+            _input['slotBindings'] = slot_bindings
         if step is not UNSET:
             _input['step'] = step
         if not_before is not UNSET:
