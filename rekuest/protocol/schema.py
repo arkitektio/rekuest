@@ -752,6 +752,8 @@ class SavePlacementInput(BaseModel):
     agent: ID = Field(description='The agent whose pose is kept.')
     role: str = Field(description='The dependency key it was placed under (`robot`).')
     affine_matrix: tuple[tuple[float, ...], ...] = Field(validation_alias=AliasChoices('affine_matrix', 'affineMatrix'), serialization_alias='affineMatrix', description="Where it stands: a 4x4 affine matrix, row-major, in meters with Y up, from the agent's model into the space.")
+    slot: ID | None = Field(default=None, description="The slot it sits in (of an agent or thing standing in the room): the pose is then from the slot's origin.")
+    on: ID | None = Field(default=None, description='A thing with dynamic slots it is put down on: a slot is made where it lands, the pose relative to that thing.')
     model_config = ConfigDict(frozen=True, extra='forbid', populate_by_name=True, use_enum_values=True)
 
 class ShelveInMemoryDrawerInput(BaseModel):

@@ -3223,7 +3223,7 @@ class BookingsQuery(BaseModel):
 class CalendarQuery(BaseModel):
     """ Planned root tasks overlapping [start, end): scheduled for a time or booking something."""
     calendar: tuple[Task, ...]
-    'The lab calendar: planned work that overlaps [start, end), earliest first. Root tasks scheduled for a time (notBefore) or booking something; runs started at once, booking nothing, are left out. Narrowed to agents, to kinds of agent (people HUMAN, apps WEBSOCKET, server agents WEBHOOK), or to tasks booking one thing (identifier, object). At most 62 days.'
+    'The lab calendar: planned work that overlaps [start, end), earliest first. Root tasks scheduled for a time (notBefore) or booking something; runs started at once, booking nothing, are left out. Narrowed to agents, to kinds of agent (people HUMAN, apps WEBSOCKET, server agents WEBHOOK), to tasks booking one thing (identifier, object), or to tasks that involve every one of `involving` (agents: a task runs on it, books it, names it in an arg, or depends on it). At most 62 days.'
 
     class Arguments(BaseModel):
         """Arguments for calendar """
@@ -4796,7 +4796,7 @@ Returns:
         variables['input'] = _input
         return self.execute(CreateShortcutMutation, variables).create_shortcut
 
-    async def asave_placement(self, room: str, agent: IDCoercible, role: str, affine_matrix: Iterable[Iterable[float]]) -> SavePlacementMutationSavePlacement:
+    async def asave_placement(self, room: str, agent: IDCoercible, role: str, affine_matrix: Iterable[Iterable[float]], slot: IDCoercible | None | UnsetType=UNSET, on: IDCoercible | None | UnsetType=UNSET) -> SavePlacementMutationSavePlacement:
         """SavePlacement 
  Keep where an agent stands in a room (a space found by a blok's `room`), for everyone; the
  first pose kept makes the space.
@@ -4806,6 +4806,8 @@ Args:
     agent: The agent whose pose is kept.
     role: The dependency key it was placed under (`robot`).
     affine_matrix: Where it stands: a 4x4 affine matrix, row-major, in meters with Y up, from the agent's model into the space.
+    slot: The slot it sits in (of an agent or thing standing in the room): the pose is then from the slot's origin.
+    on: A thing with dynamic slots it is put down on: a slot is made where it lands, the pose relative to that thing.
 
 Returns:
     SavePlacementMutationSavePlacement
@@ -4816,10 +4818,14 @@ Returns:
         _input['agent'] = agent
         _input['role'] = role
         _input['affineMatrix'] = affine_matrix
+        if slot is not UNSET:
+            _input['slot'] = slot
+        if on is not UNSET:
+            _input['on'] = on
         variables['input'] = _input
         return (await self.aexecute(SavePlacementMutation, variables)).save_placement
 
-    def save_placement(self, room: str, agent: IDCoercible, role: str, affine_matrix: Iterable[Iterable[float]]) -> SavePlacementMutationSavePlacement:
+    def save_placement(self, room: str, agent: IDCoercible, role: str, affine_matrix: Iterable[Iterable[float]], slot: IDCoercible | None | UnsetType=UNSET, on: IDCoercible | None | UnsetType=UNSET) -> SavePlacementMutationSavePlacement:
         """SavePlacement 
  Keep where an agent stands in a room (a space found by a blok's `room`), for everyone; the
  first pose kept makes the space.
@@ -4829,6 +4835,8 @@ Args:
     agent: The agent whose pose is kept.
     role: The dependency key it was placed under (`robot`).
     affine_matrix: Where it stands: a 4x4 affine matrix, row-major, in meters with Y up, from the agent's model into the space.
+    slot: The slot it sits in (of an agent or thing standing in the room): the pose is then from the slot's origin.
+    on: A thing with dynamic slots it is put down on: a slot is made where it lands, the pose relative to that thing.
 
 Returns:
     SavePlacementMutationSavePlacement
@@ -4839,6 +4847,10 @@ Returns:
         _input['agent'] = agent
         _input['role'] = role
         _input['affineMatrix'] = affine_matrix
+        if slot is not UNSET:
+            _input['slot'] = slot
+        if on is not UNSET:
+            _input['on'] = on
         variables['input'] = _input
         return self.execute(SavePlacementMutation, variables).save_placement
 

@@ -76,6 +76,7 @@ projects:
               - ReturnPortInput
               - ReturnWidgetInput
               - RouteDeclarationInput
+              - RouteStateRequirementInput
               - SearchAssignWidgetInput
               - SlotDemandInput
               - SliderAssignWidgetInput
@@ -86,6 +87,7 @@ projects:
               - StateDependencyInput
               - StateImplementationInput
               - StringAssignWidgetInput
+              - TeachingInput
               - TestTargetInput
               - ThingDesignInput
               - ThingSourceDesignInput
