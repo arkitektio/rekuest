@@ -297,6 +297,7 @@ class AgentFilter(BaseModel):
     made_from: str | None = Field(validation_alias=AliasChoices('made_from', 'madeFrom'), serialization_alias='madeFrom', default=None, description='Things made from the design with this hash')
     kind: AgentKind | None = Field(default=None, description='Filter by the kind of agent (websocket, webhook, ...)')
     supervisor: str | None = Field(default=None, description="Agents whose client this app provisioned (e.g. 'plugin_engine'), as lok signed it into their token.")
+    placeable: bool | None = Field(default=None, description='Agents that can be put in a room (true): they have an extent, a person always; or those that cannot (false).')
     supervised: bool | None = Field(default=None, description='Agents whose client an app provisioned (true), or nobody (false), as of their last registration.')
     requires: tuple[RequiresInput, ...] | None = Field(default=None, description="Agents meeting a port's descriptor constraints (a picker hands them in as $requires). The only descriptor of @rekuest/agent is @rekuest/supervisor; any other key is refused.")
     caller_of: ID | None = Field(validation_alias=AliasChoices('caller_of', 'callerOf'), serialization_alias='callerOf', default=None, description="The agents that called this task, nearest first: its ancestors' agents, then the agent of the app its run was started from. Never the task's own agent. How an app finds what its caller offers (with actionDemands) and calls it.")

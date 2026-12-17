@@ -117,7 +117,7 @@ wheels = [
 
 [[package]]
 name = "arkitekt-runtime"
-version = "11.0.1"
+version = "11.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "arkitekt-spec" },
@@ -127,14 +127,14 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/69/03/807387d32b5d2b0c8e3099af072b60b931acdcfcb9b814c42201759b67f4/arkitekt_runtime-11.0.1.tar.gz", hash = "sha256:9f8b30888f9b78fc1f07512b6916d5c0baae64a303826ce510b50df4cb1e835f", size = 146272, upload-time = "2026-12-03T15:09:59.105Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/d2/59360284712386b6217e971f42b6939fa437634f507b1f15d5edb6408744/arkitekt_runtime-11.4.0.tar.gz", hash = "sha256:6d922200bec78dfb39abfdb4c48e9761bf365beae2acaa4f697018cdd15f942c", size = 154941, upload-time = "2026-12-17T21:18:53.617Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/76/1b/00289900fdb4ac8fc0fb19dca6645267c4fee7d7e585627d9dc4aeec1867/arkitekt_runtime-11.0.1-py3-none-any.whl", hash = "sha256:97e36da781561c61f7300e45f597c5b98d607d328dd2f9a699823ab990a6e882", size = 178252, upload-time = "2026-12-03T15:09:57.899Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/50/673fab763dc4d2eeff726d600225c007a59d83f254e433b718c57459f988/arkitekt_runtime-11.4.0-py3-none-any.whl", hash = "sha256:580465993ea219f8704fba8d2e6d5a6e5692f81bb21d8e5d6feee7855e0aa5d1", size = 187890, upload-time = "2026-12-17T21:18:52.6Z" },
 ]
 
 [[package]]
 name = "arkitekt-spec"
-version = "14.9.0"
+version = "14.10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -144,9 +144,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/10/9a/3fd3a12c4402dc8b1113f17fb22a635f43a313ca30a2359a971b2677bf86/arkitekt_spec-14.9.0.tar.gz", hash = "sha256:2f80bbcd7c8303811ab393178f6e878b3110395bcdb9a004346106d9a7cefca4", size = 434580, upload-time = "2026-12-16T13:21:10.172Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5d/31/1024562aa5cc9d753a4e82d7d40c3c98dd34a3190e13d331e2da7e468f2e/arkitekt_spec-14.10.0.tar.gz", hash = "sha256:2874cfb43f10a8d7cff456181447d5ac91bf01390b6aa57ebe7f9370e7c24692", size = 440534, upload-time = "2026-12-17T21:16:23.295Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/5d/8812177923762d165e042d033d361f4a3b82bad20aa42549e8b176171cf7/arkitekt_spec-14.9.0-py3-none-any.whl", hash = "sha256:3e15a8760539aa1807e9fab971b5b7c542333245dd3df250b3bcc2b9b26ca6a7", size = 496586, upload-time = "2026-12-16T13:21:09.163Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/29/2bb8aaed83dde3e2a6d506efb21d59af5cb38420a5ce3f198fd24d32e034/arkitekt_spec-14.10.0-py3-none-any.whl", hash = "sha256:c3550c3ddc7f410b676d9615fbb472f878892cd165da5b54a0fc46a5e69ffde9", size = 503396, upload-time = "2026-12-17T21:16:22.041Z" },
 ]
 
 [[package]]
@@ -1555,8 +1555,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "annotated-types", marker = "extra == 'types'", specifier = ">=0.5.0" },
-    { name = "arkitekt-runtime", specifier = ">=11.0.1" },
-    { name = "arkitekt-spec", specifier = ">=14.9" },
+    { name = "arkitekt-runtime", specifier = ">=11.4" },
+    { name = "arkitekt-spec", specifier = ">=14.10" },
     { name = "fakts", specifier = ">=6.1" },
     { name = "kanne", marker = "extra == 'units'", specifier = ">=2.2" },
     { name = "koil", specifier = ">=3.3.6" },
