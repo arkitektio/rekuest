@@ -268,6 +268,8 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
 
         ``bind`` pins its dependencies to agents, by key: which thing a workflow handles
         (``bind={"holder": slide, "racks": [a, b]}``). The others resolve themselves.
+        ``Bind(bench, slots={"left": "tray_a"})`` pins one whose slots the workflow names
+        otherwise.
         """
         self._refuse_in_task("acall")
         from arkitekt_runtime.invoke import _acall

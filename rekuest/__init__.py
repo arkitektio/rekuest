@@ -16,10 +16,13 @@ import importlib.metadata
 # installed distribution metadata instead of keeping a copy here to bump.
 __version__ = importlib.metadata.version("rekuest")
 
+# A dependency pinned with slot names of its own: `bind={"bench": Bind(bench, slots={"left": "tray_a"})}`.
+from arkitekt_runtime.invoke import Bind  # noqa: E402
+
 # Marks every type rekuest sends by id, so an app using `Rekuest` finds them.
 # What an untyped call (`rekuest.call(...)`) returns: `rekuest.call(blur, image).to(Image)`.
 from arkitekt_runtime.ref import Ref, ato, to  # noqa: E402
 
 from rekuest import structures as _structures  # noqa: E402, F401
 
-__all__ = ["Ref", "__version__", "ato", "to"]
+__all__ = ["Bind", "Ref", "__version__", "ato", "to"]
