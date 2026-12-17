@@ -85,6 +85,15 @@ async def test_a_stream_expands_every_raw_yield(
 # --------------------------------------------------------------------------- #
 
 
+def test_bind_pins_dependencies_by_key() -> None:
+    slide = Action.model_construct(id="7")  # anything fetched that carries an id
+
+    assert [
+        (pin.key, [mapped.agent for mapped in pin.mapped_agents])
+        for pin in invoke._bound({"holder": slide, "racks": ["8", "9"]}) or ()
+    ] == [("holder", ["7"]), ("racks", ["8", "9"])]
+
+
 def test_a_postman_is_not_optional() -> None:
     """Formerly ``postman: Postman | None = None`` plus a resolver that only raised.
 

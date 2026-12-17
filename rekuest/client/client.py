@@ -10,7 +10,7 @@ from typing import (
     TypeVar,
 )
 
-from arkitekt_runtime.invoke import AgentTarget
+from arkitekt_runtime.invoke import AgentTarget, Bindings
 from arkitekt_runtime.postmans.types import Postman
 from arkitekt_runtime.types import TaskPolicy
 from arkitekt_spec.declare.client import client
@@ -245,6 +245,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         max_resumes: int | None = None,
         inquire_after: float | None = None,
         on_agent: "AgentTarget | None" = None,
+        bind: "Bindings | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
     ) -> Any:  # noqa: ANN401 -- whatever the action returns
         """Call an action as a root task, through this client's own postman.
@@ -264,6 +265,9 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         :class:`~arkitekt_runtime.postmans.errors.StatefulNeedsAgent`. An
         ``Implementation`` (and a function registered on this app, which resolves to
         one) names its agent already, so ``on_agent`` with one is a ``ValueError``.
+
+        ``bind`` pins its dependencies to agents, by key: which thing a workflow handles
+        (``bind={"holder": slide, "racks": [a, b]}``). The others resolve themselves.
         """
         self._refuse_in_task("acall")
         from arkitekt_runtime.invoke import _acall
@@ -284,6 +288,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             max_resumes=max_resumes,
             inquire_after=inquire_after,
             on_agent=on_agent,
+            bind=bind,
             **kwargs,
         )
 
@@ -315,6 +320,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         max_resumes: int | None = None,
         inquire_after: float | None = None,
         on_agent: "AgentTarget | None" = None,
+        bind: "Bindings | None" = None,
     ) -> Any:  # noqa: ANN401 -- the raw backend payload
         """Call with already-serialized arguments, as a root task.
 
@@ -339,6 +345,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             max_resumes=max_resumes,
             inquire_after=inquire_after,
             on_agent=on_agent,
+            bind=bind,
         )
 
     async def aiterate_raw(
@@ -358,6 +365,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         max_resumes: int | None = None,
         inquire_after: float | None = None,
         on_agent: "AgentTarget | None" = None,
+        bind: "Bindings | None" = None,
     ) -> AsyncGenerator[Any, None]:
         """Stream with already-serialized arguments, as a root task (``on_agent`` as in :meth:`acall_raw`)."""
         self._refuse_in_task("aiterate_raw")
@@ -379,6 +387,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             max_resumes=max_resumes,
             inquire_after=inquire_after,
             on_agent=on_agent,
+            bind=bind,
         ):
             yield value
 
@@ -397,6 +406,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         max_resumes: int | None = None,
         inquire_after: float | None = None,
         on_agent: "AgentTarget | None" = None,
+        bind: "Bindings | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
     ) -> AsyncGenerator[Any, None]:
         """Stream a generator action's yields, as a root task (``on_agent`` as in :meth:`acall`)."""
@@ -419,6 +429,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             max_resumes=max_resumes,
             inquire_after=inquire_after,
             on_agent=on_agent,
+            bind=bind,
             **kwargs,
         ):
             yield value
