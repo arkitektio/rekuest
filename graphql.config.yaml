@@ -105,6 +105,9 @@ projects:
               - ResolvedDependencyInput
               - ResumeInput
               - SlotNameInput
+              - ActionNameInput
+              - StateNameInput
+              - LockNameInput
               - DecideInput
               - HoldRemember
               - StateRequirementInput
