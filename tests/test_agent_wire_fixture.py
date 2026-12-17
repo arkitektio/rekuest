@@ -60,4 +60,4 @@ def test_every_frame_to_the_agent_parses_as_the_transport_receives_it(
     frame: dict[str, Any],
 ) -> None:
     message = InMessagePayload(message=json.loads(json.dumps(frame))).message
-    assert message.model_dump(mode="json", by_alias=True, exclude_none=True) == frame
+    assert message.model_dump(mode="json", by_alias=True, exclude_unset=True) == frame
