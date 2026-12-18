@@ -727,7 +727,9 @@ async def test_a_new_call_waits_for_a_concurrent_branch_to_make_the_recorded_one
     recorded = asyncio.create_task(call("recorded:1"))
     await _until(lambda: len(sink.sent) == 2)
 
-    assert [m.call_key for m in sink.sent] == ["recorded:1", "new:1"]
+    requests = sink.of_type(messages.AssignRequest)
+    assert len(requests) == len(sink.sent)
+    assert [m.call_key for m in requests] == ["recorded:1", "new:1"]
     assert pm.unclaimed_calls("7") == []
     for task in (new, recorded):
         task.cancel()
@@ -754,7 +756,9 @@ async def test_identical_calls_are_keyed_in_the_order_they_were_made() -> None:
     early = asyncio.create_task(call(first, "first"))
     await _until(lambda: len(sink.sent) == 2)
 
-    occurrence = {m.reference: m.call_key.rsplit(":", 1)[1] for m in sink.sent}
+    requests = sink.of_type(messages.AssignRequest)
+    assert len(requests) == len(sink.sent)
+    occurrence = {m.reference: str(m.call_key).rsplit(":", 1)[1] for m in requests}
     assert occurrence == {"first": "1", "second": "2"}
     for task in (late, early):
         task.cancel()
