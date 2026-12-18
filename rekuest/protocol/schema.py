@@ -13,19 +13,19 @@ from typing import Annotated, Any
 class Deprecated:
     """Marks a field as deprecated, carrying the GraphQL deprecation reason."""
 
-    def __init__(self, reason=None):
+    def __init__(self, reason: str | None=None) -> None:
         self.reason = reason
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return 'Deprecated(' + repr(self.reason) + ')'
 
 class GraphQLDefault:
     """Records a GraphQL field schema default value. The client omits the field so the server applies its own default; this preserves the value for introspection."""
 
-    def __init__(self, value):
+    def __init__(self, value: object) -> None:
         self.value = value
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return 'GraphQLDefault(' + repr(self.value) + ')'
 
 class ActionAvailability(str, Enum):

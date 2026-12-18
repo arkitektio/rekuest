@@ -3,45 +3,48 @@
 import builtins
 from arkitekt_runtime.types import AssignInput, CancelInput, DecideInput, HoldRemember, HookInput, MappedAgentInput, PauseInput, ResolvedDependencyInput, ResumeInput, StateRequirementInput, TaskEventKind, TaskPolicy
 from arkitekt_spec.actions import ActionDemandInput, ActionKind, AgentDependencyInput, AgentSlotInput, ArgPortInput, AssetInput, AssetKind, BlokDemoInput, BlokImplementationInput, ComponentNodeInput, DefinitionInput, EffectKind, ImplementAgentInput, ImplementationInput, LockImplementationInput, PortKind, RequiresInput, StateImplementationInput
+from collections.abc import AsyncIterator, Iterable, Iterator
 from datetime import datetime
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from rath.scalars import ID, IDCoercible
 from rekuest.protocol.schema import ActionBlokPhase, ActionFilter, ActionOrder, AddTaskTriggerInput, AgentFilter, AgentInput, AgentKind, AllowActionInput, AssignWidgetKind, BlokAgentMappingInput, CatalogComponentInput, CatalogOperationInput, CollectInput, ComponentContext, CreateAssetInput, CreateBlokInput, CreateHigherOrderImplementationInput, CreateShortcutInput, CreateTestCaseInput, CreateTestResultInput, DependencyTreeInput, DiagnosticLevel, EditBlokInput, FinishMediaUploadInput, ForkBlokInput, ImplementationFilter, InquireInput, InterruptInput, JSONPatchOperation, LocalKind, LogLevel, MaterializationScope, MaterializeBlokInput, OffsetPaginationInput, OnLost, PinInput, PinMaterializedBlokRevisionInput, ReassignInput, RegisterModuleInput, RequestAssetUploadInput, RequestMediaAccessInput, RequestMediaUploadInput, RescheduleInput, ResetPlacementInput, ResourceInput, ReturnWidgetKind, RevertBlokInput, RevokeAllowanceInput, SavePlacementInput, SchedulePolicy, ShelveInMemoryDrawerInput, ShortcutBindingsInput, ShortcutFilter, ShortcutOrder, SignalKind, TaskInstructKind, TaskStatus, TaskTriggerInput, TaskTriggerReaction, ToolboxFilter, ToolboxOrder, UnshelveMemoryDrawerInput, UpdateBlokInput, UpdateMaterializedBlokInput, WidgetDefaultInput
 from rekuest.scalars import ActionHash, Args, Identifier, JSONSerializable, MediaLike
 from rekuest.traits.action import Callable
-from typing import Annotated, Any, AsyncIterator, ClassVar, Iterable, Iterator, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 class Deprecated:
     """Marks a field as deprecated, carrying the GraphQL deprecation reason."""
 
-    def __init__(self, reason=None):
+    def __init__(self, reason: str | None=None) -> None:
         self.reason = reason
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return 'Deprecated(' + repr(self.reason) + ')'
 
 class GraphQLDefault:
     """Records a GraphQL field schema default value. The client omits the field so the server applies its own default; this preserves the value for introspection."""
 
-    def __init__(self, value):
+    def __init__(self, value: object) -> None:
         self.value = value
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return 'GraphQLDefault(' + repr(self.value) + ')'
 
 class UnsetType:
     """Sentinel for arguments the caller did not provide. Such fields are omitted on serialization so the GraphQL server applies its own default."""
-    _instance = None
+    _instance: 'UnsetType | None' = None
 
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
+    def __new__(cls) -> 'UnsetType':
+        instance = cls._instance
+        if instance is None:
+            instance = super().__new__(cls)
+            cls._instance = instance
+        return instance
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return 'UNSET'
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return False
 UNSET = UnsetType()
 
@@ -3958,7 +3961,7 @@ Returns:
         variables['input'] = _input
         return self.execute(CreateBlokMutation, variables).create_blok
 
-    async def amaterialize_blok(self, blok: IDCoercible, scope: MaterializationScope, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET) -> MaterializedBlok:
+    async def amaterialize_blok(self, blok: IDCoercible, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET, scope: MaterializationScope | UnsetType=UNSET) -> MaterializedBlok:
         """MaterializeBlok 
 
 Materialize a UI blok: bind it to the agents it runs on.
@@ -3982,11 +3985,12 @@ Returns:
             _input['name'] = name
         if description is not UNSET:
             _input['description'] = description
-        _input['scope'] = scope
+        if scope is not UNSET:
+            _input['scope'] = scope
         variables['input'] = _input
         return (await self.aexecute(MaterializeBlokMutation, variables)).materialize_blok
 
-    def materialize_blok(self, blok: IDCoercible, scope: MaterializationScope, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET) -> MaterializedBlok:
+    def materialize_blok(self, blok: IDCoercible, agent_mappings: Iterable[BlokAgentMappingInput] | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, description: str | None | UnsetType=UNSET, scope: MaterializationScope | UnsetType=UNSET) -> MaterializedBlok:
         """MaterializeBlok 
 
 Materialize a UI blok: bind it to the agents it runs on.
@@ -4010,7 +4014,8 @@ Returns:
             _input['name'] = name
         if description is not UNSET:
             _input['description'] = description
-        _input['scope'] = scope
+        if scope is not UNSET:
+            _input['scope'] = scope
         variables['input'] = _input
         return self.execute(MaterializeBlokMutation, variables).materialize_blok
 
@@ -4454,7 +4459,7 @@ Returns:
         variables['input'] = _input
         return self.execute(PinBlokMutation, variables).pin_blok
 
-    async def aregister_module(self, name: str, components: Iterable[CatalogComponentInput], operations: Iterable[CatalogOperationInput], catalogs: Iterable[str], widget_defaults: Iterable[WidgetDefaultInput], description: str | None | UnsetType=UNSET) -> Module:
+    async def aregister_module(self, name: str, description: str | None | UnsetType=UNSET, components: Iterable[CatalogComponentInput] | UnsetType=UNSET, operations: Iterable[CatalogOperationInput] | UnsetType=UNSET, catalogs: Iterable[str] | UnsetType=UNSET, widget_defaults: Iterable[WidgetDefaultInput] | UnsetType=UNSET) -> Module:
         """RegisterModule 
 
 Register a module: the components and operations a UI app can render and evaluate beyond the spec's catalogs, and the catalogs it implements whole (upsert by name in the caller's organization). Bloks (`module`) and definitions (`catalogs`) that name it are validated against it.
@@ -4475,14 +4480,18 @@ Returns:
         _input['name'] = name
         if description is not UNSET:
             _input['description'] = description
-        _input['components'] = components
-        _input['operations'] = operations
-        _input['catalogs'] = catalogs
-        _input['widgetDefaults'] = widget_defaults
+        if components is not UNSET:
+            _input['components'] = components
+        if operations is not UNSET:
+            _input['operations'] = operations
+        if catalogs is not UNSET:
+            _input['catalogs'] = catalogs
+        if widget_defaults is not UNSET:
+            _input['widgetDefaults'] = widget_defaults
         variables['input'] = _input
         return (await self.aexecute(RegisterModuleMutation, variables)).register_module
 
-    def register_module(self, name: str, components: Iterable[CatalogComponentInput], operations: Iterable[CatalogOperationInput], catalogs: Iterable[str], widget_defaults: Iterable[WidgetDefaultInput], description: str | None | UnsetType=UNSET) -> Module:
+    def register_module(self, name: str, description: str | None | UnsetType=UNSET, components: Iterable[CatalogComponentInput] | UnsetType=UNSET, operations: Iterable[CatalogOperationInput] | UnsetType=UNSET, catalogs: Iterable[str] | UnsetType=UNSET, widget_defaults: Iterable[WidgetDefaultInput] | UnsetType=UNSET) -> Module:
         """RegisterModule 
 
 Register a module: the components and operations a UI app can render and evaluate beyond the spec's catalogs, and the catalogs it implements whole (upsert by name in the caller's organization). Bloks (`module`) and definitions (`catalogs`) that name it are validated against it.
@@ -4503,10 +4512,14 @@ Returns:
         _input['name'] = name
         if description is not UNSET:
             _input['description'] = description
-        _input['components'] = components
-        _input['operations'] = operations
-        _input['catalogs'] = catalogs
-        _input['widgetDefaults'] = widget_defaults
+        if components is not UNSET:
+            _input['components'] = components
+        if operations is not UNSET:
+            _input['operations'] = operations
+        if catalogs is not UNSET:
+            _input['catalogs'] = catalogs
+        if widget_defaults is not UNSET:
+            _input['widgetDefaults'] = widget_defaults
         variables['input'] = _input
         return self.execute(RegisterModuleMutation, variables).register_module
 
@@ -4554,7 +4567,7 @@ Returns:
         variables['input'] = _input
         return self.execute(RequestMediaUploadMutation, variables).request_media_upload
 
-    async def afinish_media_upload(self, store_id: str, valid: bool) -> MediaStore:
+    async def afinish_media_upload(self, store_id: str, valid: bool | UnsetType=UNSET) -> MediaStore:
         """FinishMediaUpload 
 
 Finalize a media upload after the client has written the object
@@ -4569,11 +4582,12 @@ Returns:
         variables: dict[str, builtins.object] = {}
         _input: dict[str, builtins.object] = {}
         _input['storeId'] = store_id
-        _input['valid'] = valid
+        if valid is not UNSET:
+            _input['valid'] = valid
         variables['input'] = _input
         return (await self.aexecute(FinishMediaUploadMutation, variables)).finish_media_upload
 
-    def finish_media_upload(self, store_id: str, valid: bool) -> MediaStore:
+    def finish_media_upload(self, store_id: str, valid: bool | UnsetType=UNSET) -> MediaStore:
         """FinishMediaUpload 
 
 Finalize a media upload after the client has written the object
@@ -4588,7 +4602,8 @@ Returns:
         variables: dict[str, builtins.object] = {}
         _input: dict[str, builtins.object] = {}
         _input['storeId'] = store_id
-        _input['valid'] = valid
+        if valid is not UNSET:
+            _input['valid'] = valid
         variables['input'] = _input
         return self.execute(FinishMediaUploadMutation, variables).finish_media_upload
 
@@ -4710,7 +4725,7 @@ Returns:
         variables['input'] = _input
         return self.execute(UnshelveMutation, variables).unshelve_memory_drawer
 
-    async def acreate_shortcut(self, name: str, action: IDCoercible, args: Args, allow_quick: bool, use_returns: bool, description: str | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, bind_number: int | None | UnsetType=UNSET, toolbox: IDCoercible | None | UnsetType=UNSET, bindings: ShortcutBindingsInput | None | UnsetType=UNSET) -> Shortcut:
+    async def acreate_shortcut(self, name: str, action: IDCoercible, args: Args, description: str | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, allow_quick: bool | UnsetType=UNSET, use_returns: bool | UnsetType=UNSET, bind_number: int | None | UnsetType=UNSET, toolbox: IDCoercible | None | UnsetType=UNSET, bindings: ShortcutBindingsInput | None | UnsetType=UNSET) -> Shortcut:
         """CreateShortcut 
 
 Create a shortcut to an action.
@@ -4742,8 +4757,10 @@ Returns:
         if interface is not UNSET:
             _input['interface'] = interface
         _input['args'] = args
-        _input['allowQuick'] = allow_quick
-        _input['useReturns'] = use_returns
+        if allow_quick is not UNSET:
+            _input['allowQuick'] = allow_quick
+        if use_returns is not UNSET:
+            _input['useReturns'] = use_returns
         if bind_number is not UNSET:
             _input['bindNumber'] = bind_number
         if toolbox is not UNSET:
@@ -4753,7 +4770,7 @@ Returns:
         variables['input'] = _input
         return (await self.aexecute(CreateShortcutMutation, variables)).create_shortcut
 
-    def create_shortcut(self, name: str, action: IDCoercible, args: Args, allow_quick: bool, use_returns: bool, description: str | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, bind_number: int | None | UnsetType=UNSET, toolbox: IDCoercible | None | UnsetType=UNSET, bindings: ShortcutBindingsInput | None | UnsetType=UNSET) -> Shortcut:
+    def create_shortcut(self, name: str, action: IDCoercible, args: Args, description: str | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, allow_quick: bool | UnsetType=UNSET, use_returns: bool | UnsetType=UNSET, bind_number: int | None | UnsetType=UNSET, toolbox: IDCoercible | None | UnsetType=UNSET, bindings: ShortcutBindingsInput | None | UnsetType=UNSET) -> Shortcut:
         """CreateShortcut 
 
 Create a shortcut to an action.
@@ -4785,8 +4802,10 @@ Returns:
         if interface is not UNSET:
             _input['interface'] = interface
         _input['args'] = args
-        _input['allowQuick'] = allow_quick
-        _input['useReturns'] = use_returns
+        if allow_quick is not UNSET:
+            _input['allowQuick'] = allow_quick
+        if use_returns is not UNSET:
+            _input['useReturns'] = use_returns
         if bind_number is not UNSET:
             _input['bindNumber'] = bind_number
         if toolbox is not UNSET:
@@ -4978,7 +4997,7 @@ Returns:
         variables['input'] = _input
         return self.execute(CreateHigherOrderImplementationMutation, variables).create_higher_order_implementation
 
-    async def acreate_testcase(self, action: IDCoercible, tester: IDCoercible, is_benchmark: bool, description: str | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET) -> TestCase:
+    async def acreate_testcase(self, action: IDCoercible, tester: IDCoercible, description: str | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, is_benchmark: bool | UnsetType=UNSET) -> TestCase:
         """create_testcase 
 
 Create a new test case.
@@ -5001,11 +5020,12 @@ Returns:
             _input['description'] = description
         if name is not UNSET:
             _input['name'] = name
-        _input['isBenchmark'] = is_benchmark
+        if is_benchmark is not UNSET:
+            _input['isBenchmark'] = is_benchmark
         variables['input'] = _input
         return (await self.aexecute(Create_testcaseMutation, variables)).create_test_case
 
-    def create_testcase(self, action: IDCoercible, tester: IDCoercible, is_benchmark: bool, description: str | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET) -> TestCase:
+    def create_testcase(self, action: IDCoercible, tester: IDCoercible, description: str | None | UnsetType=UNSET, name: str | None | UnsetType=UNSET, is_benchmark: bool | UnsetType=UNSET) -> TestCase:
         """create_testcase 
 
 Create a new test case.
@@ -5028,7 +5048,8 @@ Returns:
             _input['description'] = description
         if name is not UNSET:
             _input['name'] = name
-        _input['isBenchmark'] = is_benchmark
+        if is_benchmark is not UNSET:
+            _input['isBenchmark'] = is_benchmark
         variables['input'] = _input
         return self.execute(Create_testcaseMutation, variables).create_test_case
 
@@ -7290,7 +7311,7 @@ Returns:
         variables['input'] = _input
         return self.execute(PauseMutation, variables).pause
 
-    async def aresume(self, task: IDCoercible, step: bool) -> Task:
+    async def aresume(self, task: IDCoercible, step: bool | UnsetType=UNSET) -> Task:
         """resume 
 
 Resume a paused task.
@@ -7305,11 +7326,12 @@ Returns:
         variables: dict[str, builtins.object] = {}
         _input: dict[str, builtins.object] = {}
         _input['task'] = task
-        _input['step'] = step
+        if step is not UNSET:
+            _input['step'] = step
         variables['input'] = _input
         return (await self.aexecute(ResumeMutation, variables)).resume
 
-    def resume(self, task: IDCoercible, step: bool) -> Task:
+    def resume(self, task: IDCoercible, step: bool | UnsetType=UNSET) -> Task:
         """resume 
 
 Resume a paused task.
@@ -7324,7 +7346,8 @@ Returns:
         variables: dict[str, builtins.object] = {}
         _input: dict[str, builtins.object] = {}
         _input['task'] = task
-        _input['step'] = step
+        if step is not UNSET:
+            _input['step'] = step
         variables['input'] = _input
         return self.execute(ResumeMutation, variables).resume
 
