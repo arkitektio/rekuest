@@ -18,6 +18,7 @@ from arkitekt_runtime import messages
 from arkitekt_runtime.agents.policy import Backoff, ConnectionPolicy
 from arkitekt_runtime.agents.transport.base import AgentTransport
 from arkitekt_runtime.agents.transport.types import HandshakeParams
+from fakts import NeedsReauthenticationError
 from koil.types import ContextBool, Contextual
 from pydantic import BaseModel, ConfigDict, Field
 from websockets.exceptions import (
@@ -40,6 +41,7 @@ from .errors import (
     DefiniteConnectionFail,
     KickError,
 )
+from .unreadable import UnreadableCommand
 
 
 class InMessagePayload(BaseModel):
@@ -60,21 +62,26 @@ async def token_loader() -> str:
     )
 
 
-# Close codes the backend uses (``facade/codes.py`` on the server). The 3xxx codes
+# Close codes the backend uses (rekuest-protocol's ``close_codes``). The 3xxx codes
 # are protocol faults the backend attributes to *this* client; the 4xxx codes are
 # policy decisions about the agent.
+SERVER_RESTARTING_CODE = 1012
 HEARTBEAT_NOT_RESPONDED_CODE = 3001
 INVALID_JSON_CODE = 3002
 SCHEMA_MISMATCH_CODE = 3003
 BEFORE_REGISTRATION_CODE = 3004
+TRANSPORT_FAILED_CODE = 3005
 BLOCKED_CODE = 4003
 BUSY_CODE = 4004
 """Rejected: another connection is live for this agent and ``force`` was not set."""
 KICK_CODE = 4005
 """Displaced: a newer connection registered for this agent with ``force``."""
+REGISTRATION_REJECTED_CODE = 4006
+"""The backend refused what this agent declares: it would refuse it again."""
 BOUNCED_CODE = BEFORE_REGISTRATION_CODE
 
 
+#: The codes that end the agent. After any other, an unknown one too, it reconnects.
 agent_error_codes: dict[int, type[Exception]] = {
     KICK_CODE: AgentWasKicked,
     BUSY_CODE: AgentIsAlreadyBusy,
@@ -83,6 +90,7 @@ agent_error_codes: dict[int, type[Exception]] = {
     # resend it, so this is a definite failure, not a retry.
     INVALID_JSON_CODE: DefiniteConnectionFail,
     SCHEMA_MISMATCH_CODE: DefiniteConnectionFail,
+    REGISTRATION_REJECTED_CODE: DefiniteConnectionFail,
 }
 
 agent_error_message: dict[int, str] = {
@@ -91,6 +99,7 @@ agent_error_message: dict[int, str] = {
     BLOCKED_CODE: "Agent is currently blocked by the server. Unblock first!",
     INVALID_JSON_CODE: "The backend rejected a message from this agent as invalid JSON",
     SCHEMA_MISMATCH_CODE: "The backend rejected a message from this agent as not matching its schema",
+    REGISTRATION_REJECTED_CODE: "The backend refused this agent's registration",
 }
 
 
@@ -342,10 +351,9 @@ class WebsocketAgentTransport(AgentTransport):
 
         Heartbeats are answered on the spot; ``Bounce``/``Kick`` are raised so the
         receive loop's ``except`` arms classify them; everything else is handed to the
-        agent through the inbound queue. Frames that fail to parse are logged and
-        dropped, never fatal — but never *silently* when they carried work: an
-        ``Assign`` we cannot read is answered with a ``Critical`` for its task, because
-        otherwise the backend has dispatched a task this agent will never mention again.
+        agent through the inbound queue. Frames that fail to parse are logged, never
+        fatal; one with a position, or about a task or a request, is handed on as an
+        ``UnreadableCommand``, for the agent to acknowledge and to end what waits for it.
         """
         assert self._in_queue is not None, "Should be entered"
         try:
@@ -362,7 +370,9 @@ class WebsocketAgentTransport(AgentTransport):
                 f"Received a message that does not match the schema: {message}",
                 exc_info=True,
             )
-            await self._arefuse_unreadable_assign(raw, e)
+            unreadable = self._unreadable(raw, e)
+            if unreadable is not None:
+                self._in_queue.put_nowait(unreadable)
             return
         logger.debug(f"<<<< {payload}")
         if isinstance(payload.message, messages.Init):
@@ -405,23 +415,42 @@ class WebsocketAgentTransport(AgentTransport):
                 "Could not acknowledge the order to leave at %s", pos, exc_info=True
             )
 
-    async def _arefuse_unreadable_assign(
-        self, raw: object, error: pydantic.ValidationError
-    ) -> None:
-        """Report a task whose ``Assign`` frame we could not parse, so it does not hang."""
+    @staticmethod
+    def _unreadable(
+        raw: object, error: pydantic.ValidationError
+    ) -> UnreadableCommand | None:
+        """What can be told of a frame that does not match the schema, if anything needs it."""
         if not isinstance(raw, dict):
-            return
-        task = raw.get("task")
-        if raw.get(
-            "type"
-        ) != messages.ToAgentMessageType.ASSIGN.value or not isinstance(task, str):
-            return
-        await self.asend(
-            messages.Critical(
-                task=task,
-                error=f"The agent could not read this Assign (protocol mismatch?): {error.error_count()} validation error(s)",
-            )
+            return None
+        pos, task, request = raw.get("pos"), raw.get("task"), raw.get("request")
+        numbered = isinstance(pos, int) and not isinstance(pos, bool)
+        if not numbered and not isinstance(task, str) and not isinstance(request, str):
+            return None
+        kind = str(raw.get("type"))
+        return UnreadableCommand(
+            pos=pos if numbered else None,
+            kind=kind,
+            task=task if isinstance(task, str) else None,
+            request=request if isinstance(request, str) else None,
+            error=f"The agent could not read this {kind} (protocol mismatch?): {error.error_count()} validation error(s)",
         )
+
+    async def _aload_token(self) -> str:
+        """The credential for one connect attempt.
+
+        Once this agent was registered, a token that cannot be had is the outage it is
+        riding out (the login server restarts with the rest) and is tried again. Before
+        that, or when only a person can log in again, it is final.
+        """
+        try:
+            return await self.token_loader()
+        except NeedsReauthenticationError:
+            raise
+        except Exception as e:
+            if not self._heard:
+                raise
+            logger.warning("Could not get a token to reconnect with", exc_info=True)
+            raise CorrectableConnectionFail(f"Could not get a token: {e}") from e
 
     @staticmethod
     def _classify_close(e: ConnectionClosedError) -> Exception:
@@ -435,7 +464,11 @@ class WebsocketAgentTransport(AgentTransport):
         close_code = e.rcvd.code if e.rcvd is not None else CloseCode.ABNORMAL_CLOSURE
 
         if close_code in agent_error_codes:
-            return agent_error_codes[close_code](agent_error_message[close_code])
+            reason = e.rcvd.reason if e.rcvd is not None else ""
+            message = agent_error_message[close_code]
+            return agent_error_codes[close_code](
+                f"{message}: {reason}" if reason else message
+            )
         if close_code == BOUNCED_CODE:
             return CorrectableConnectionFail("Was bounced. Debug call to reconnect")
         return CorrectableConnectionFail(
@@ -458,7 +491,7 @@ class WebsocketAgentTransport(AgentTransport):
                 try:
                     # The credential is the transport's to load, and is reloaded per
                     # attempt so a reconnect never presents a stale token.
-                    token = await self.token_loader()
+                    token = await self._aload_token()
                     handshake = await self._aget_handshake()
                     async with websockets.connect(
                         f"{self.endpoint_url}",
@@ -469,6 +502,9 @@ class WebsocketAgentTransport(AgentTransport):
                         ),
                         # None is direct; websockets' default reads the env.
                         proxy=self.proxy,
+                        # The default (1 MiB) would drop the connection over a large
+                        # argument, each time it is sent again.
+                        max_size=None,
                     ) as client:
                         connected_at = time.monotonic()
                         self._client = client
@@ -622,7 +658,7 @@ class WebsocketAgentTransport(AgentTransport):
                 await self.anotify_connection_change(False)
 
                 policy = self.connection_policy
-                if retry >= policy.max_retries:
+                if policy.max_retries is not None and retry >= policy.max_retries:
                     logger.error("Max retries reached. Giving up")
                     raise DefiniteConnectionFail("Exceeded Number of Retries") from e
                 if self._is_flapping(policy):

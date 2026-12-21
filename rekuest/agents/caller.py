@@ -426,6 +426,27 @@ class AgentPostman:
             if future is not None and not future.done():
                 future.set_exception(lost)
 
+    def fail_request(self, request: str, error: str, task: str | None = None) -> None:
+        """A request could not be sent, or its answer not be read: whoever waits for it
+        hears so. A child the answer named is not left running for nobody; one a process
+        before this one asked for is not this one's to end."""
+        future = self._pending_responses.get(request)
+        waiting = future is not None and not future.done()
+        if future is not None and waiting:
+            future.set_exception(AssignException(error))
+        if task is not None and (waiting or request in self._abandoned):
+            self._cancel_unwanted(task)
+        self._abandoned.discard(request)
+
+    def fail_task(self, task: str, error: str) -> None:
+        """An event of a delegated task could not be read: a result, or its end, is lost to
+        the call following it. The call fails, and the task is not left running for nobody."""
+        queue = self._task_queues.get(task)
+        if queue is None:
+            return
+        queue.put_nowait(_Lost(error))
+        self._cancel_unwanted(task)
+
     def forget_parent(self, parent: str) -> None:
         """A parent task ended: its call counters are no longer needed."""
         for key in [k for k in self._occurrences if k[0] == parent]:

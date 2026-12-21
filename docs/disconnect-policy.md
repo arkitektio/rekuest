@@ -88,15 +88,23 @@ from rekuest.agents.agent import RekuestAgent
 
 agent = RekuestAgent(
     connection_policy=ConnectionPolicy(
-        max_retries=5,
-        backoff=Backoff(initial=1.0, factor=2.0, max=60.0, jitter=0.1),
+        max_retries=None,  # never give up (the default)
+        backoff=Backoff(initial=1.0, factor=2.0, max=15.0, jitter=0.1),
         reset_after=30.0,
     ),
     ...
 )
 ```
 
-`max_retries` bounds *consecutive* failures. What makes that bound mean anything is
+An agent runs unattended, so by default it reconnects for as long as the server is
+away. A login server that is away with it counts as the same outage: once the agent was
+registered, a token it cannot get is tried again too. What reconnecting cannot help ends
+the agent at once, whatever the policy: it was blocked (`4003`), another instance has its
+place (`4004`, `4005`), its registration was refused (`4006`), the server could not read
+what it sent (`3002`, `3003`), or someone has to log in again. `arkitekt run dev` gives up
+after five tries, as someone is watching.
+
+`max_retries`, when set, bounds *consecutive* failures. What makes that bound mean anything is
 `reset_after`: the budget is only refunded once a connection has stood up for that
 long. Without it, a link that connects and immediately drops resets the counter
 every cycle and retries forever.

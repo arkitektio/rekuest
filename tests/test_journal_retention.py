@@ -23,6 +23,7 @@ from arkitekt_spec.declare.app import AppRegistry
 
 from rekuest.agents.agent import RekuestAgent
 from rekuest.agents.caller import AgentPostman
+from rekuest.agents.transport.unreadable import UnreadableCommand
 from rekuest.agents.transport.websocket import WebsocketAgentTransport
 
 from .test_transport_lifecycle import (
@@ -543,6 +544,52 @@ async def test_a_command_that_cannot_be_handled_fails_its_task_and_is_acknowledg
     assert [m.task for m in transport.of_type(messages.Critical)] == ["7"]
     await _until(lambda: transport.of_type(messages.CommandAck))
     assert transport.of_type(messages.CommandAck)[-1].through == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_command_ends_only_a_task_that_is_this_agents(
+    agent: RekuestAgent, transport: MemoryAgentTransport
+) -> None:
+    """Acknowledged either way, or the server would send it again on every connection."""
+    await _process(agent, messages.Init(agent="a"))
+    object.__setattr__(agent, "_provider_ready", True)
+
+    for pos, kind in ((1, "ASSIGN"), (2, "CANCEL")):
+        await agent.process(
+            UnreadableCommand(pos=pos, kind=kind, task=str(pos), error="no idea")  # type: ignore[arg-type]
+        )
+
+    assert [m.task for m in transport.of_type(messages.Critical)] == ["1"]
+    await _until(lambda: transport.of_type(messages.CommandAck))
+    assert transport.of_type(messages.CommandAck)[-1].through == 2
+
+
+@pytest.mark.asyncio
+async def test_the_servers_limits_hold(
+    agent: RekuestAgent, transport: MemoryAgentTransport
+) -> None:
+    """A frame the server does not read would close every connection it is sent on."""
+    limits = messages.Limits(
+        max_frame_bytes=2000, send_window=1, heartbeat_interval=10.0
+    )
+    await _process(agent, messages.Init(agent="a", limits=limits))
+    await agent._adispatch(_session_init("s"))  # pos 1
+    await agent._adispatch(messages.Yield(task="t", returns={"x": "y" * 3000}))  # pos 2
+    await agent._adispatch(_patch(1, None, value="y" * 3000))  # pos 3
+    assert [m.pos for m in transport.sent] == [1], "one at a time"  # type: ignore[union-attr]
+
+    await _process(agent, messages.JournalAck(journal_session="s", through=1))
+    end = transport.sent[-1]
+    assert isinstance(end, messages.Critical)
+    assert (end.task, end.pos, end.journal_session) == ("t", 2, "s")
+
+    await _process(agent, messages.JournalAck(journal_session="s", through=2))
+    skip = transport.sent[-1]
+    assert isinstance(skip, messages.JournalSkip)
+    assert (skip.session, skip.first, skip.last) == ("s", 3, 3)
+
+    await _process(agent, messages.JournalAck(journal_session="s", through=3))
+    assert not agent.retained
 
 
 def test_frames_of_another_spec_major_are_moved_aside_not_sent(

@@ -10,6 +10,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -25,10 +26,13 @@ from rekuest.agents.transport.errors import (
     AgentWasKicked,
     DefiniteConnectionFail,
 )
+from rekuest.agents.transport.unreadable import UnreadableCommand
 from rekuest.agents.transport.websocket import (
     BUSY_CODE,
     KICK_CODE,
+    REGISTRATION_REJECTED_CODE,
     WebsocketAgentTransport,
+    agent_error_codes,
 )
 
 DROP = object()
@@ -872,12 +876,11 @@ async def test_a_malformed_frame_does_not_take_the_agent_down(
 
 
 @pytest.mark.asyncio
-async def test_an_unreadable_assign_is_answered_not_dropped(socket: FakeSocket) -> None:
-    """A frame that fails the schema was logged and dropped without a word.
-
-    For an ``Assign`` that means the backend dispatched a task this agent will never mention
-    again. If the frame still tells us *which* task, say so: a Critical ends it.
-    """
+async def test_an_unreadable_command_is_handed_on_with_its_position(
+    socket: FakeSocket,
+) -> None:
+    """Dropped here, its position would never be acknowledged, and its task never end.
+    What the agent does with it is tested in ``test_journal_retention``."""
     transport = WebsocketAgentTransport(
         endpoint_url="ws://localhost:8000/agi", token_loader=_token
     )
@@ -886,16 +889,58 @@ async def test_an_unreadable_assign_is_answered_not_dropped(socket: FakeSocket) 
         await transport.aconnect()
         # An Assign from a newer/older backend: right type and task id, wrong shape.
         socket._incoming.put_nowait(
-            json.dumps(
-                {"type": "ASSIGN", "task": "task-unreadable", "args": "not-a-dict"}
-            )
+            json.dumps({"type": "ASSIGN", "pos": 4, "task": "7", "args": "not-a-dict"})
         )
-        await asyncio.sleep(0.1)
+        async for message in transport.areceive():
+            assert isinstance(message, UnreadableCommand)
+            assert (message.kind, message.pos, message.task) == ("ASSIGN", 4, "7")
+            break
 
-        sent = [json.loads(frame) for frame in socket.sent]
-        criticals = [f for f in sent if f.get("type") == "CRITICAL"]
-        assert criticals, f"the unreadable Assign must be refused, got {sent}"
-        assert criticals[0]["task"] == "task-unreadable"
+
+def test_the_close_codes_are_read_as_the_server_means_them() -> None:
+    """The fixture is a copy of rekuest-protocol's: code -> whether to reconnect."""
+    fixture = Path(__file__).parent / "fixtures" / "close_codes.json"
+    codes = json.loads(fixture.read_text())
+    assert {code: int(code) not in agent_error_codes for code in codes} == codes
+
+
+@pytest.mark.asyncio
+async def test_a_registered_agent_rides_out_a_login_server_that_is_away(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The login server restarts with the rest: its error must not end the agent. A
+    refused registration after that does."""
+    first, second = FakeSocket(), FakeSocket()
+    sockets = iter([first, second])
+    monkeypatch.setattr(
+        websockets, "connect", lambda *args, **kwargs: FakeConnect(next(sockets))
+    )
+    asked = 0
+
+    async def token() -> str:
+        nonlocal asked
+        asked += 1
+        if 1 < asked < 10:
+            raise RuntimeError("the login server answered 502")
+        return "token"
+
+    transport = WebsocketAgentTransport(
+        endpoint_url="ws://localhost:8000/agi", token_loader=token
+    )
+    transport.set_transport_host(_Host(ConnectionPolicy(backoff=_NO_DELAY)))
+
+    async with transport as transport:
+        await transport.aconnect()
+        consumer = asyncio.create_task(_drain(transport))
+        first.feed(messages.Init(agent="agent-1"))
+        await asyncio.sleep(0.05)
+        first.drop(code=1012)
+        await asyncio.sleep(0.1)
+        assert _register_frames(second), "registered again once there was a token"
+
+        second.drop(code=REGISTRATION_REJECTED_CODE)
+        with pytest.raises(DefiniteConnectionFail, match="refused"):
+            await asyncio.wait_for(consumer, timeout=1)
 
 
 @pytest.mark.asyncio

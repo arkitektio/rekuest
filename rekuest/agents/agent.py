@@ -13,7 +13,8 @@ means something against a Rekuest server over its websocket:
 * a send window: at most ``send_window`` numbered frames are out and unacknowledged at a
   time, and the rest wait their turn in the retained backlog. The acknowledgements are the
   credit, so what the server has to hold of this agent is bounded, and a backlog built up
-  while it was away goes out at the pace the server takes it;
+  while it was away goes out at the pace the server takes it. The server's own ``limits``
+  (``INIT``) hold too, and a report larger than it reads ends its task instead;
 * the receiving side of the command contract: what the server sends is handled once per
   position and acknowledged (``COMMAND_ACK``), so the server can send it again after a
   dropped connection without it being run twice;
@@ -31,7 +32,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, Any, ClassVar, cast
 
 from arkitekt_runtime import messages
 from arkitekt_runtime.agents.backend import LocalAgentBackend
@@ -55,6 +56,7 @@ from rekuest.agents.persisted_state import (
     state_store_path,
 )
 from rekuest.agents.retention import RetainedFrames, default_journal_path
+from rekuest.agents.transport.unreadable import UnreadableCommand
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +67,25 @@ _FRAME: TypeAdapter[messages.FromAgentMessage] = TypeAdapter(
 
 #: A retained frame's key: its session and position.
 RetainedKey = tuple[str, int]
+
+#: The commands that are about a task this agent runs, by their ``type``.
+_TASK_COMMANDS = frozenset(
+    {"ASSIGN", "CANCEL", "INTERRUPT", "PAUSE", "RESUME", "DECIDE", "BLOK_REFUSED"}
+)
+
+#: The events of a delegated task its call cannot do without: a result, and any end.
+_NEEDED_EVENTS = frozenset(
+    {
+        "YIELD_EVENT",
+        "COMPLETED_EVENT",
+        "FAILED_EVENT",
+        "CRITICAL_EVENT",
+        "LOST_EVENT",
+        "DENIED_EVENT",
+        "CANCELLED_EVENT",
+        "INTERRUPTED_EVENT",
+    }
+)
 
 #: How long handled commands wait to be acknowledged together.
 COMMAND_ACK_DELAY = 0.05
@@ -134,6 +155,11 @@ class RekuestAgent(BaseAgent):
     _unsent: "deque[RetainedKey]" = PrivateAttr(default_factory=deque)
     """The retained frames still waiting for room in the window, in the order they go out."""
     _store: RetainedFrames | None = PrivateAttr(default=None)
+    _sizes: dict[RetainedKey, int] = PrivateAttr(default_factory=dict)
+    """How many bytes each retained frame has on the wire."""
+    _limits: messages.Limits | None = PrivateAttr(default=None)
+    """What the server said it takes, if it did."""
+    _stopping: set["asyncio.Task[None]"] = PrivateAttr(default_factory=set)
     _acks_heard: bool = PrivateAttr(default=False)
     """A ``JournalAck`` came in: this server acknowledges, so teardown may wait for one."""
     _state_store: PersistedStates | None = PrivateAttr(default=None)
@@ -234,7 +260,9 @@ class RekuestAgent(BaseAgent):
                     )
                     continue
                 self._session_created.setdefault(stored.session_id, stored.created_at)
-                self._retained.setdefault((stored.session_id, stored.pos), frame)
+                key = (stored.session_id, stored.pos)
+                self._retained.setdefault(key, frame)
+                self._sizes.setdefault(key, len(stored.frame.encode()))
             if self._retained:
                 logger.info(
                     "%d frames of earlier runs are waiting to be sent",
@@ -320,10 +348,10 @@ class RekuestAgent(BaseAgent):
         # Behind everything that waits: it is the newest frame of the newest session.
         self._unsent.append((entry.session_id, entry.pos))
         try:
+            frame = message.model_dump_json()
+            self._sizes[(entry.session_id, entry.pos)] = len(frame.encode())
             self._know_session(entry.session_id)
-            self._open_store().add(
-                entry.session_id, entry.pos, message.model_dump_json()
-            )
+            self._open_store().add(entry.session_id, entry.pos, frame)
         except Exception:  # noqa: BLE001 — memory still has it; report the loss of durability
             logger.error(
                 "Could not persist frame %s/%s",
@@ -338,6 +366,7 @@ class RekuestAgent(BaseAgent):
         self._acks_heard = True
         for key in [k for k in self._retained if k[0] == session and k[1] <= pos]:
             del self._retained[key]
+            self._sizes.pop(key, None)
             self._sent.discard(key)
         store = self._open_store()
         try:
@@ -358,13 +387,73 @@ class RekuestAgent(BaseAgent):
 
     async def _apump(self) -> None:
         """Hand the transport what waits, in order, for as long as the window has room."""
-        while self._unsent and len(self._sent) < self.send_window:
+        window = self.send_window
+        if self._limits is not None:
+            window = max(1, min(window, self._limits.send_window))
+        while self._unsent and len(self._sent) < window:
             key = self._unsent.popleft()
             message = self._retained.get(key)
             if message is None or key in self._sent:
                 continue  # acknowledged while it waited, or already out
             self._sent.add(key)
-            await self.transport.asend(message)
+            await self.transport.asend(self._within_limits(key, message))
+
+    def _within_limits(
+        self, key: RetainedKey, message: messages.FromAgentMessage
+    ) -> messages.FromAgentMessage:
+        """The frame to send at a position: ``message``, unless the server would not read it.
+
+        One too large would close the connection, and again on every connection after. A
+        task's report goes out as the end of that task instead, at the same position; a
+        request fails where it was made, and its position, like that of a state too large,
+        is passed over.
+        """
+        size = self._sizes.get(key, 0)
+        if self._limits is None or size <= self._limits.max_frame_bytes:
+            return message
+        error = (
+            f"A {type(message).__name__} of {size} bytes is larger than the "
+            f"{self._limits.max_frame_bytes} bytes the server reads. Store large values "
+            "elsewhere and pass a reference to them."
+        )
+        logger.error("%s (%s/%s)", error, *key)
+        task = getattr(message, "task", None)
+        if isinstance(message, messages.FromAgentEvent) and task is not None:
+            end = messages.Critical(
+                id=message.id,
+                task=task,
+                error=error,
+                pos=message.pos,
+                journal_session=message.journal_session,
+                agent_ts=message.agent_ts,
+                task_step=message.task_step,
+            )
+            self._retained[key] = end
+            self._sizes[key] = len(end.model_dump_json().encode())
+            self._stop_task(task)
+            return end
+        postman = self.caller_postman
+        if isinstance(postman, AgentPostman):
+            postman.fail_request(message.id, error)
+        return messages.JournalSkip(session=key[0], first=key[1], last=key[1])
+
+    def _stop_task(self, task: str) -> None:
+        """Interrupt a task whose end was already said for it, if it runs. In a task of its
+        own: stopping waits for the reports the caller of this may be the one to send."""
+        assignment = self.managed_assignments.get(task)
+        actor = self.managed_actors.get(assignment.interface) if assignment else None
+        if actor is None:
+            return
+
+        async def stop() -> None:
+            try:
+                await actor.apass(messages.Interrupt(task=task))
+            except Exception:  # noqa: BLE001 — its end is reported either way
+                logger.error("Could not stop task %s", task, exc_info=True)
+
+        stopping = asyncio.create_task(stop())
+        self._stopping.add(stopping)
+        stopping.add_done_callback(self._stopping.discard)
 
     async def _aresend_retained(
         self, session: str | None = None, start: int = 0
@@ -620,12 +709,50 @@ class RekuestAgent(BaseAgent):
             messages.BlokRefused,
         )
         if isinstance(command, ours):
-            await self._adispatch(
-                messages.Critical(
-                    task=command.task,
-                    error=f"The agent could not handle {kind}: {type(error).__name__}: {error}",
-                )
+            await self._aend_task(
+                command.task,
+                f"The agent could not handle {kind}: {type(error).__name__}: {error}",
             )
+
+    async def _aend_task(self, task: str, error: str) -> None:
+        """Report a task as failed, and stop what runs of it."""
+        self._stop_task(
+            task
+        )  # looks it up now: once its end is reported it is forgotten
+        await self._adispatch(messages.Critical(task=task, error=error))
+
+    async def _aprocess_unreadable(self, command: UnreadableCommand) -> None:
+        """A command that could not be parsed: nobody is left waiting for what it said."""
+        if command.kind in _TASK_COMMANDS and command.task is not None:
+            if self._provider_ready:
+                await self._aend_unreadable(command.kind, command.task, command.error)
+            else:
+                # In its turn, behind what else came before this agent was ready.
+                self._held_provider_messages.append(cast(Any, command))
+            return
+        postman = self.caller_postman
+        if command.request is not None:
+            answer = self._lock_requests.get(command.request)
+            if answer is not None and not answer.done():
+                answer.set_result(command.error)
+            if isinstance(postman, AgentPostman):
+                postman.fail_request(command.request, command.error, command.task)
+        elif command.kind in _NEEDED_EVENTS and command.task is not None:
+            if isinstance(postman, AgentPostman):
+                postman.fail_task(command.task, command.error)
+
+    async def _aend_unreadable(self, kind: str, task: str, error: str) -> None:
+        # As for a command that can be read: of a task this agent does not have, only an
+        # assign is this agent's to answer.
+        if kind == "ASSIGN" or task in self.managed_assignments:
+            await self._aend_task(task, error)
+
+    async def _arun_provider_message(self, message: Any) -> None:  # noqa: ANN401
+        """As the core does; one held until the agent was ready may be unreadable."""
+        if isinstance(message, UnreadableCommand):
+            await self._aend_unreadable(message.kind, message.task or "", message.error)
+        else:
+            await super()._arun_provider_message(message)
 
     async def _aack_commands(self) -> None:
         """One cumulative ``COMMAND_ACK`` for what was handled meanwhile."""
@@ -666,6 +793,8 @@ class RekuestAgent(BaseAgent):
             await self._apump()  # the window has room again
         elif isinstance(message, messages.JournalNack):
             await self._aprocess_nack(message.journal_session, message.expected)
+        elif isinstance(message, UnreadableCommand):
+            await self._aprocess_unreadable(message)
         elif isinstance(message, messages.InquireResponse):
             postman = self.caller_postman
             if isinstance(postman, AgentPostman):
@@ -718,6 +847,7 @@ class RekuestAgent(BaseAgent):
         ``pos`` is dropped there and re-sent from here, after the earlier sessions'
         frames and in order, ahead of everything new; then the transport may send.
         """
+        self._limits = message.limits
         try:
             for session, projected in message.positions.items():
                 if projected > 0:
