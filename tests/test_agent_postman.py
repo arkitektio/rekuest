@@ -19,6 +19,7 @@ from arkitekt_spec.declare.errors import (
     DeniedError,
     ErrorCallError,
     NonDeterministicWorkflow,
+    ObjectGone,
 )
 from arkitekt_spec.declare.task import AssignPrompt
 
@@ -706,6 +707,89 @@ async def test_a_resumed_run_is_refused_a_call_its_earlier_run_did_not_make() ->
 
     assert sink.sent == []
     assert pm.unclaimed_calls("7") == ["recorded:1"]
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_workflow_makes_an_object_again_that_died_with_its_agent() -> (
+    None
+):
+    """What it did about the lost object is recorded too: a second resume repeats nothing."""
+    children: dict[str, list[messages.ExecutionEvent]] = {}
+    alive: set[str] = set()
+    ran: list[str] = []
+
+    def run(
+        task: str, request: messages.AssignRequest
+    ) -> list[messages.ExecutionEvent]:
+        """What the agent keeping the frames does with a call it never had."""
+        ran.append(str(request.method))
+        if request.method == "capture":
+            frame = f"frame-{len(ran)}"
+            alive.add(frame)
+            returns: dict[str, object] = {"return0": frame}
+        elif (request.args or {})["frame"] in alive:
+            returns = {"return0": 7}
+        else:
+            error = "The object is gone"
+            return [
+                messages.FailedEvent(
+                    task=task, event=f"{task}-1", error=error, code="OBJECT_GONE"
+                )
+            ]
+        return [
+            messages.YieldEvent(task=task, event=f"{task}-1", returns=returns),
+            messages.CompletedEvent(task=task, event=f"{task}-2"),
+        ]
+
+    class Server(MemoryAgentTransport):
+        """Finds a child by its call key, and sends what it recorded of it."""
+
+        async def asend(self, message: messages.FromAgentMessage) -> None:
+            await super().asend(message)
+            if not isinstance(message, messages.AssignRequest):
+                return
+            key = str(message.call_key)
+            created = key not in children
+            task = f"t{len(children) + 1}" if created else children[key][0].task
+            if created:
+                children[key] = run(task, message)
+            postman.handle_assign_response(
+                messages.AssignResponse(
+                    request=message.id,
+                    reference=str(message.reference),
+                    task=task,
+                    created=created,
+                )
+            )
+            for event in children[key]:
+                postman.handle_execution_event(event)
+
+    async def call(method: str, **args: object) -> object:
+        stream = _astream_raw(
+            postman, args=args, parent="7", dependency="scope", method=method
+        )
+        return [returns async for returns in stream][0]["return0"]
+
+    async def workflow() -> object:
+        frame = await call("capture")
+        try:
+            return await call("count", frame=frame)
+        except ObjectGone:
+            return await call("count", frame=await call("capture"))
+
+    postman = AgentPostman(Server())
+    await call("capture")  # as far as its first run got
+    alive.clear()  # the agent keeping the frame goes down, and the workflow with it
+
+    postman = AgentPostman(Server(), replay_grace=0.05)
+    postman.begin_replay("7", list(children))
+    assert await asyncio.wait_for(workflow(), timeout=2.0) == 7
+    assert ran == ["capture", "count", "capture", "count"]
+
+    postman = AgentPostman(Server(), replay_grace=0.05)
+    postman.begin_replay("7", list(children))
+    assert await asyncio.wait_for(workflow(), timeout=2.0) == 7
+    assert len(ran) == 4 and postman.unclaimed_calls("7") == []
 
 
 @pytest.mark.asyncio

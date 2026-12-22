@@ -71,7 +71,7 @@ class CallerTaskEvent:
     message: str | None = None
     value: dict[str, object] | None = None
     """LOST: what is known (started, last_progress, effects, reason). FAILED: the
-    report's ``code``, when it has one (``STATE_PRECONDITION``)."""
+    report's ``code``, when it has one (``STATE_PRECONDITION``, ``OBJECT_GONE``)."""
     task: str | None = None
     """The task the event is about (DENIED: the refused child)."""
 
