@@ -803,6 +803,14 @@ class AgentPostman:
             raise AssignException(response.error)
         return response
 
+    async def acollect(self, *, parent: str, drawers: Sequence[str]) -> None:
+        """Say that the run of ``parent`` is done with these drawers (``task.collect``).
+
+        Kept until the backend has it, like any numbered frame; never answered."""
+        await self.sink.asend(
+            messages.CollectRequest(parent=parent, drawers=list(drawers))
+        )
+
     async def _aask_about(self, task: str) -> None:
         """Ask about a silent task, for what the asking does: the answer is the backend's
         to act on (a task its agent does not know ends lost, and the stream hears of it).
