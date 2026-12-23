@@ -27,6 +27,8 @@ projects:
         external_modules:
           - module: arkitekt_spec.actions
             kinds: [enum, input]
+            # EffectInput, EffectKind and PortGroupInput no longer exist there: listed only so
+            # they are not generated here while the server's schema still has them.
             include: &action_language
               - ActionArgumentInput
               - ActionBlokInput

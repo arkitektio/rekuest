@@ -1,6 +1,6 @@
-"""Integration tests for port calls (validators and effects) against a real server.
+"""Integration tests for port calls (validators) against a real server.
 
-The server stores a validator/effect as a pure blok ``UtilCall`` and enforces the same
+The server stores a validator as a pure blok ``UtilCall`` and enforces the same
 rules the client mirrors (keyed arguments, purity, declared dependencies), plus one the
 client cannot: when a definition names a UI catalog, every operation must be registered
 there with matching parameter names. These tests register real functions against the
@@ -13,7 +13,6 @@ from typing import Annotated
 import pytest
 from arkitekt_spec.actions import (
     ActionArgumentInput,
-    EffectKind,
     ImplementationInput,
     PortKind,
     UtilCallInput,
@@ -22,7 +21,7 @@ from arkitekt_spec.actions import (
 from arkitekt_spec.declare.blok.parser import parse_util_call
 from arkitekt_spec.declare.definition.define import prepare_definition
 from arkitekt_spec.declare.definition.errors import DefinitionError
-from arkitekt_spec.declare.widgets import withEffect, withValidator
+from arkitekt_spec.declare.widgets import withValidator
 from dokker import Deployment
 
 from rekuest.protocol.schema import (
@@ -44,14 +43,12 @@ def crop(
         int,
         withValidator(NESTED, error_message="Stop must exceed start", label="ordered"),
     ],
-    note: Annotated[str, withEffect(EffectKind.HIDE, "stop > 1000 and start > 0")] = "",
 ) -> int:
     """Crop a range.
 
     Args:
         start: first index
         stop: last index
-        note: a note
     """
     return stop - start
 
@@ -79,29 +76,6 @@ def offset_with_reserved_port(value: int, n: int) -> int:
     return value + n
 
 
-EFFECTS_QUERY = """
-query Effects($interface: String) {
-  myImplementationAt(interface: $interface) {
-    action {
-      args {
-        key
-        effects {
-          kind
-          dependencies
-          source
-          callJson
-          call {
-            operation
-            arguments { key valuePath utilCall { operation arguments { key valuePath valueLiteral } } }
-          }
-        }
-      }
-    }
-  }
-}
-"""
-
-
 async def _run(app, body):  # noqa: ANN001, ANN202
     async with app as app:
         await app.aconnect(timeout=CONNECT_TIMEOUT)
@@ -119,14 +93,14 @@ async def _run(app, body):  # noqa: ANN001, ANN202
 @pytest.mark.integration
 @pytest.mark.asyncio(loop_scope="session")
 async def test_port_calls_round_trip(deployment: Deployment) -> None:
-    """Validators and effects come back from the server exactly as declared."""
+    """Validators come back from the server exactly as declared."""
     app = build_fresh_rekuest(deployment, token="standalone_token")
     app.register(crop)
     app.register(offset)
 
     async def body(app):  # noqa: ANN001, ANN202
         impl = await app.amy_implementation_at("crop")
-        start, stop, note = impl.action.args
+        start, stop = impl.action.args
 
         (validator,) = start.validators
         assert validator.error_message == "Must not be negative"
@@ -166,28 +140,6 @@ async def test_port_calls_round_trip(deployment: Deployment) -> None:
         assert inner.operation == "gt"
         assert [a.value_literal for a in inner.arguments] == [None, 0]
         assert impl.diagnostics == ()
-
-        result = await app.rath.aquery(EFFECTS_QUERY, {"interface": "crop"})
-        note_port = next(
-            a
-            for a in result.data["myImplementationAt"]["action"]["args"]
-            if a["key"] == "note"
-        )
-        (effect,) = note_port["effects"]
-        assert effect["kind"] == "HIDE"
-        assert effect["dependencies"] == ["stop", "start"]
-        assert effect["source"] == "stop > 1000 and start > 0"
-        assert effect["call"]["operation"] == "and"
-        assert [a["utilCall"]["operation"] for a in effect["call"]["arguments"]] == [
-            "gt",
-            "gt",
-        ]
-        assert (
-            effect["callJson"]["arguments"][1]["util_call"]["arguments"][0][
-                "value_path"
-            ]
-            == "start"
-        )
 
         # ``value`` names a port's own value inside its calls, so no port may be
         # keyed that way -- in ``offset``'s validator ``value`` is n's own value.

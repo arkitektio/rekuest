@@ -137,30 +137,6 @@ fragment ReturnChildPort on ReturnPort {
   dimension
 }
 
-fragment CustomEffect on CustomEffect {
-  __typename
-  kind
-}
-
-fragment MessageEffect on MessageEffect {
-  __typename
-  kind
-  message
-}
-
-fragment PortEffect on Effect {
-  __typename
-  kind
-  dependencies
-  call {
-    ...UtilCall
-  }
-  callJson
-  source
-  ...CustomEffect
-  ...MessageEffect
-}
-
 fragment StringAssignWidget on StringAssignWidget {
   __typename
   kind
@@ -277,9 +253,6 @@ fragment ArgPort on ArgPort {
     dependencies
     label
   }
-  effects {
-    ...PortEffect
-  }
 }
 
 
@@ -304,8 +277,5 @@ fragment ReturnPort on ReturnPort {
     value
     label
     description
-  }
-  effects {
-    ...PortEffect
   }
 }

@@ -15,9 +15,6 @@ fragment Definition on Action {
   isTestFor {
     id
   }
-  portGroups {
-    key
-  }
   stateful
 }
 
