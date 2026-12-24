@@ -99,11 +99,9 @@ async def test_register_carries_the_declaration_and_init_registers_the_agent() -
 async def test_the_declaration_is_spelled_the_way_the_socket_models_are() -> None:
     """snake_case, not the generated models' GraphQL aliases.
 
-    The socket is not GraphQL. The backend validates ``Register`` against its own
-    pydantic models (``rekuest_core.inputs.models``), which are spelled in
-    snake_case and forbid extras -- so a dump carrying ``portGroups`` is refused
-    field by field, and the agent never registers. Only a live backend catches
-    that, which is why the spelling is pinned here.
+    The socket is not GraphQL. Its models are spelled in snake_case and ignore fields
+    they do not know, so what a dump carrying ``isTestFor`` says would be lost with
+    only a warning, which is why the spelling is pinned here.
     """
     registry = AppRegistry()
 
@@ -122,7 +120,6 @@ async def test_the_declaration_is_spelled_the_way_the_socket_models_are() -> Non
 
     aliased = [key for key in definition if key != key.lower()]
     assert not aliased, f"{aliased} are GraphQL aliases; the socket wants snake_case"
-    assert "port_groups" in definition or "portGroups" not in definition
 
     await agent.atear_down()
 

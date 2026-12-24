@@ -6,7 +6,6 @@ fragment Implementation on Implementation {
   action {
     ...Action
   }
-  params
   interface
   diagnostics {
     level
