@@ -40,7 +40,7 @@ class Microscope(Protocol):
 
 
 # Why `auto_resolvable` here: a count is the same on any machine. Every one that is online
-# when the screen starts is used, and each count goes to one of them.
+# when the screen starts is used, and each count goes to the least busy of them.
 @app.declare(app="demo-nuclei", auto_resolvable=True, min=1)
 class Nuclei(Protocol):
     """What the screen needs of an analysis app."""

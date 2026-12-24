@@ -72,6 +72,24 @@ objects the protocol declares. A name the protocol does not declare raises `Attr
 state demand reads as a reference to the resolved agent's state: not its value, but
 what `task.guard(camera.state, "exposure_ms")` takes to notice a change across a resume.
 
+## How agents are found
+
+A dependency declared with `auto_resolvable=True` is bound when the workflow starts, for the
+whole run:
+
+1. Every online agent of the app is considered, except blocked ones.
+2. One that lacks an action, a state, a slot or a lock you demand is passed over: an old
+   version on some computer does not get in the way.
+3. At least `min` have to be left, or the workflow does not start. Without a `min` that is one.
+4. With more than `max`, the least busy are kept.
+
+Each call then goes to the least busy of them, the one with the fewest open tasks. An app that
+is started later joins the next run. If the action uses its agent's state and several agents
+are left, the workflow does not start: say which one with `bind`.
+
+An agent you name with `bind` is never passed over. If it cannot do what is demanded, the
+workflow does not start.
+
 ## App + key: how a demand is identified
 
 Every demand carries a **demand target** — the identity of the action/state it

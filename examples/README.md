@@ -72,7 +72,7 @@ because half a volume is worse than a full one. Finishing is the default.
 ### Why must I pick the microscope, but not the analysis?
 
 A count is the same on every computer, so `Nuclei` is `auto_resolvable`. The apps that are
-online when the screen starts are used, and each count goes to one of them, picked at random.
+online when the screen starts are used, and each count goes to the least busy of them.
 
 Your plate, however, is on one particular microscope. `Microscope` is not `auto_resolvable`, so
 the screen does not start until somebody says which one: `bind={"microscope": ...}`.

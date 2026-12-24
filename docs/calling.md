@@ -58,7 +58,8 @@ rekuest.call(implementation, x=21)  # one agent's implementation of an action
 rekuest.call(double, x=21)  # a function registered on the app you are connected as
 ```
 
-Name an **action** and the server picks an online agent that offers it. Name an
+Name an **action** and the server picks the least busy online agent
+that offers it. Name an
 **implementation** and it runs on that implementation's agent.
 
 ## Passing arguments
@@ -201,7 +202,7 @@ All are optional keywords, and most calls need none.
 
 | Option | Default | What it does |
 |---|---|---|
-| [`on_agent`](#choosing-the-agent-on_agent) | any online agent | The agent to run on: its id, or a fetched agent. |
+| [`on_agent`](#choosing-the-agent-on_agent) | the least busy online one | The agent to run on: its id, or a fetched agent. |
 | [`bind`](#choosing-what-a-workflow-uses-bind) ¹ | resolved, if `auto_resolvable` | The agents a workflow's dependencies use. |
 | [`policy`](#running-unattended-policy) ¹ | `ASK` | Whether a person approves the calls the task makes. |
 | [`prompt`](#saying-why-prompt) ² | none | What that person is told about why. |
@@ -234,7 +235,8 @@ without. An implementation already names its agent, so giving both is a `ValueEr
 
 ### Choosing what a workflow uses: `bind`
 
-The server finds the agents for a dependency declared `auto_resolvable=True`. For any other
+The server finds the agents for a dependency declared `auto_resolvable=True`
+([how](./agent-dependencies.md#how-agents-are-found)). For any other
 that is not optional you have to say which, with `bind`, by the name of the workflow's
 parameter. You can pin an `auto_resolvable` one the same way:
 
