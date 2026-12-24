@@ -272,6 +272,9 @@ rekuest.call(image_slide, bind={"microscope": scope})
 rekuest.call(load_racks, bind={"racks": [rack_a, rack_b]})  # a dependency on several
 ```
 
+A robot that carries something, a thing, or an agent whose slots the workflow uses is always
+[yours to choose](./agent-dependencies.md#when-a-person-has-to-choose).
+
 If the agent names its slots differently from the workflow, map them with `Bind`:
 
 ```python

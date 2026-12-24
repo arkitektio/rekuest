@@ -91,6 +91,22 @@ several agents are left, the workflow does not start: say which one with `bind`.
 An agent you name with `bind` is never passed over. If it cannot do what is demanded, the
 workflow does not start.
 
+### When a person has to choose
+
+Some dependencies are never found automatically, and are always exactly one agent:
+
+- things (`@thing`): a holder, a tip rack, a bench,
+- an agent whose slots you ask for (`stage: Slot`),
+- whatever a `Route` or an `At` names, the robot that carries included.
+
+Any free microscope will do to image a file, but not when the dish stands on one of them and the
+robot was taught the way to it. Whoever starts the workflow picks these, in the form or with
+`bind`. `auto_resolvable=True`, or a `min` or `max` above one, is refused for them when the
+workflow is registered.
+
+A schedule or a trigger starts runs when nobody is there to ask. So you pick the agents once, when
+you create it, together with the agent that runs the workflow.
+
 ## App + key: how a demand is identified
 
 Every demand carries a **demand target** — the identity of the action/state it
