@@ -237,6 +237,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         reference: str | None = None,
         hooks: list[HookInput] | None = None,
         capture: bool = False,
+        ephemeral: bool = False,
         escalate_to_interrupt: bool = False,
         cancel_timeout: float | None = None,
         policy: "TaskPolicy | None" = None,
@@ -258,6 +259,10 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         (:class:`~arkitekt_spec.declare.task.StateRequirement`). The agent tests it with
         the task's locks held; when it does not hold, nothing runs and this raises
         :class:`~arkitekt_spec.declare.errors.StatePreconditionFailed`.
+
+        ``ephemeral`` is for previews: the server drops the task, and what it calls, a while
+        after it ended (a day by default). A task that returned a stored structure keeps its
+        row, without its history; data it made and did not return loses that record.
 
         ``on_agent`` is the agent an action is to run on (its id, or a fetched agent) rather
         than whichever agent of it is free. A stateful action needs one: assigned by
@@ -282,6 +287,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             reference=reference,
             hooks=hooks,
             capture=capture,
+            ephemeral=ephemeral,
             escalate_to_interrupt=escalate_to_interrupt,
             cancel_timeout=cancel_timeout,
             policy=policy,
@@ -314,6 +320,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         reference: str | None = None,
         hooks: list[HookInput] | None = None,
         capture: bool = False,
+        ephemeral: bool = False,
         escalate_to_interrupt: bool = False,
         cancel_timeout: float | None = None,
         policy: "TaskPolicy | None" = None,
@@ -339,6 +346,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             reference=reference,
             hooks=hooks,
             capture=capture,
+            ephemeral=ephemeral,
             escalate_to_interrupt=escalate_to_interrupt,
             cancel_timeout=cancel_timeout,
             policy=policy,
@@ -359,6 +367,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         reference: str | None = None,
         hooks: list[HookInput] | None = None,
         capture: bool = False,
+        ephemeral: bool = False,
         escalate_to_interrupt: bool = False,
         cancel_timeout: float | None = None,
         policy: "TaskPolicy | None" = None,
@@ -381,6 +390,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             reference=reference,
             hooks=hooks,
             capture=capture,
+            ephemeral=ephemeral,
             escalate_to_interrupt=escalate_to_interrupt,
             cancel_timeout=cancel_timeout,
             policy=policy,
@@ -400,6 +410,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         reference: str | None = None,
         hooks: list[HookInput] | None = None,
         capture: bool = False,
+        ephemeral: bool = False,
         escalate_to_interrupt: bool = False,
         cancel_timeout: float | None = None,
         policy: "TaskPolicy | None" = None,
@@ -423,6 +434,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             reference=reference,
             hooks=hooks,
             capture=capture,
+            ephemeral=ephemeral,
             escalate_to_interrupt=escalate_to_interrupt,
             cancel_timeout=cancel_timeout,
             policy=policy,

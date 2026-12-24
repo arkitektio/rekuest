@@ -93,9 +93,6 @@ def _seen_key(topic: str, item: object) -> str | None:
         if not change.get("id"):
             return None
         return f"{'c' if item.get('create') else 'u'}{change['id']}:{change.get('revision')}"
-    if topic.startswith("probe:"):
-        seq = item.get("seq")
-        return f"p{seq}" if seq is not None else None
     return None
 
 

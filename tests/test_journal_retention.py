@@ -137,21 +137,6 @@ async def test_every_numbered_frame_is_retained_until_a_journal_ack_and_resent_i
 
 
 @pytest.mark.asyncio
-async def test_a_probes_reports_are_neither_numbered_nor_retained(
-    agent: RekuestAgent, transport: MemoryAgentTransport
-) -> None:
-    await agent._adispatch(_session_init("s"))
-    await agent._adispatch(messages.Log(task="p-1", message="probing"))
-    await agent._adispatch(messages.Completed(task="p-1"))
-    await agent._adispatch(_patch(1, "p-1"))
-    log, completed = transport.sent[1:3]
-    assert log.pos is None and completed.pos is None  # type: ignore[union-attr]
-    patch = transport.sent[3]
-    assert (patch.pos, patch.task_step, patch.task_id) == (2, None, "p-1")  # type: ignore[union-attr]
-    assert [m.pos for m in agent.retained] == [1, 2], "the state changed all the same"  # type: ignore[union-attr]
-
-
-@pytest.mark.asyncio
 async def test_a_new_session_keeps_the_earlier_sessions_frames_and_sends_them_first(
     agent: RekuestAgent, transport: MemoryAgentTransport
 ) -> None:

@@ -113,20 +113,6 @@ class _DeadSocket(MemoryAgentTransport):
 
 
 @pytest.mark.asyncio
-async def test_probe_response_is_routed_to_the_caller_postman(
-    agent: BaseAgent, transport: MemoryAgentTransport
-) -> None:
-    """A ProbeResponse answers work this agent originated, like an AssignResponse."""
-    seen: list[messages.ProbeResponse] = []
-    agent.caller_postman.handle_probe_response = seen.append  # type: ignore[method-assign]
-
-    transport.feed(messages.ProbeResponse(request="req-1", probe="p-1"))
-    await _pump(agent, 1)
-
-    assert len(seen) == 1 and seen[0].probe == "p-1"
-
-
-@pytest.mark.asyncio
 async def test_an_inquiry_is_answered_at_once_from_what_the_agent_knows(
     agent: BaseAgent, transport: MemoryAgentTransport
 ) -> None:

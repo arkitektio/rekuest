@@ -6934,7 +6934,7 @@ Returns:
         variables['id'] = id
         return self.execute(RemoveTaskTriggerMutation, variables).remove_task_trigger
 
-    async def aassign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
+    async def aassign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, ephemeral: bool | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
         """assign 
 
 Assign a task to an agent.
@@ -6950,6 +6950,7 @@ Args:
     args: The args of the task. Its a dictionary of ports and values
     reference: The reference of the task. This is used to identify the task in the system.
     capture: Whether to capture the task.
+    ephemeral: Whether the task, and what it calls, is dropped a while after it ends (the server's ephemeral retention) and never offered for replay. For previews. If it returned a stored structure its row stays, without its history.
     dependencies: The dependencies of the task. This maps dependency keys to implementation IDs.
     step: Whether the task should step. Ie. go to the next breakpoint
     not_before: Hold the task back until then: it is persisted now but only dispatched once due. A time in the past (or none) dispatches immediately.
@@ -6987,6 +6988,8 @@ Returns:
         if reference is not UNSET:
             _input['reference'] = reference
         _input['capture'] = capture
+        if ephemeral is not UNSET:
+            _input['ephemeral'] = ephemeral
         if dependencies is not UNSET:
             _input['dependencies'] = dependencies
         if step is not UNSET:
@@ -7016,7 +7019,7 @@ Returns:
         variables['input'] = _input
         return (await self.aexecute(AssignMutation, variables)).assign
 
-    def assign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
+    def assign(self, args: Args, capture: bool, action: IDCoercible | None | UnsetType=UNSET, resolution: IDCoercible | None | UnsetType=UNSET, implementation: IDCoercible | None | UnsetType=UNSET, agent: IDCoercible | None | UnsetType=UNSET, action_hash: ActionHash | None | UnsetType=UNSET, interface: str | None | UnsetType=UNSET, hooks: Iterable[HookInput] | None | UnsetType=UNSET, reference: str | None | UnsetType=UNSET, ephemeral: bool | None | UnsetType=UNSET, dependencies: Iterable[ResolvedDependencyInput] | None | UnsetType=UNSET, step: bool | None | UnsetType=UNSET, not_before: datetime | None | UnsetType=UNSET, policy: TaskPolicy | None | UnsetType=UNSET, state_requires: Iterable[StateRequirementInput] | None | UnsetType=UNSET, on_lost: OnLost | None | UnsetType=UNSET, max_resumes: int | None | UnsetType=UNSET, space: IDCoercible | None | UnsetType=UNSET, duration_seconds: int | None | UnsetType=UNSET, remind_before_seconds: int | None | UnsetType=UNSET, resources: Iterable[ResourceInput] | None | UnsetType=UNSET, schedule_policy: SchedulePolicy | None | UnsetType=UNSET, triggers: Iterable[TaskTriggerInput] | None | UnsetType=UNSET) -> Task:
         """assign 
 
 Assign a task to an agent.
@@ -7032,6 +7035,7 @@ Args:
     args: The args of the task. Its a dictionary of ports and values
     reference: The reference of the task. This is used to identify the task in the system.
     capture: Whether to capture the task.
+    ephemeral: Whether the task, and what it calls, is dropped a while after it ends (the server's ephemeral retention) and never offered for replay. For previews. If it returned a stored structure its row stays, without its history.
     dependencies: The dependencies of the task. This maps dependency keys to implementation IDs.
     step: Whether the task should step. Ie. go to the next breakpoint
     not_before: Hold the task back until then: it is persisted now but only dispatched once due. A time in the past (or none) dispatches immediately.
@@ -7069,6 +7073,8 @@ Returns:
         if reference is not UNSET:
             _input['reference'] = reference
         _input['capture'] = capture
+        if ephemeral is not UNSET:
+            _input['ephemeral'] = ephemeral
         if dependencies is not UNSET:
             _input['dependencies'] = dependencies
         if step is not UNSET:

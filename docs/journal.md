@@ -125,13 +125,13 @@ for the distributed agent (`rekuest.agents.agent.RekuestAgent`):
 - Every numbered frame carries `pos`, `journal_session`, `agent_ts` and, for a task's frame,
   `task_step`. A child call takes its parent's next step and is sent as
   `ASSIGN_REQUEST {parent: task, parent_step: step}` (the `reference` stays the caller's own;
-  the server stores the step as the child's `parent_step`, idempotent on `(parent, parent_step)`). A probe's (`p-…`) reports are never numbered.
+  the server stores the step as the child's `parent_step`, idempotent on `(parent, parent_step)`).
 - Every numbered frame is retained until a cumulative `JOURNAL_ACK` covers it (terminal
   reports too), in a SQLite file (`$REKUEST_JOURNAL_PATH`, else
   `.arkitekt/rekuest_journal.db`) so it survives a restart. A new session never drops an
   earlier one's frames.
 - Requests, holds and informs are numbered like reports (`ASSIGN_REQUEST`, the control
-  requests, `HELD`, `INFORM`); only `PROBE_REQUEST` and `STATE_REVISION_REQUEST` are not.
+  requests, `HELD`, `INFORM`); only `STATE_REVISION_REQUEST` is not.
 - Nothing is sent between `REGISTER` and `INIT`. `REGISTER` names the connection (`nonce`),
   the journal sessions still owed (`sessions`) and the highest command position handled
   (`commands_seen`), and must list the feature `protocol_2`. `INIT` echoes the nonce (an

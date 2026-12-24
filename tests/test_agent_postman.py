@@ -7,10 +7,12 @@ by the integration test ``tests/test_agent_caller.py``.
 
 import asyncio
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 from arkitekt_runtime import messages
 from arkitekt_runtime.calls import _astream_raw
+from arkitekt_runtime.invoke import _acall_raw
 from arkitekt_runtime.local import MemoryAgentTransport
 from arkitekt_runtime.postmans.errors import AssignException, StatefulNeedsAgent
 from arkitekt_runtime.types import TaskEventKind
@@ -35,13 +37,6 @@ def _call(**kwargs: object) -> dict:
         parent=None,
         capture=False,
     )
-    base.update(kwargs)
-    return base
-
-
-def _probe_call(**kwargs: object) -> dict:
-    """The narrower call description a probe takes: no parent, no hooks, no capture."""
-    base = dict(args={"x": 1}, reference="ref-1")
     base.update(kwargs)
     return base
 
@@ -383,63 +378,6 @@ async def test_concurrent_calls_do_not_cross_deliver() -> None:
     assert out_b[0].returns == {"0": "B"}
 
 
-@pytest.mark.asyncio
-async def test_aprobe_fires_a_probe_and_streams_its_events() -> None:
-    """A probe is originated and streamed exactly like an assign, keyed by the probe id.
-
-    Probes are ephemeral: zero persistence, no history, no task tree. The backend answers
-    with a ``probe`` id rather than a durable ``task`` id, and the event mirrors are keyed
-    by that id — which is the only difference the caller sees.
-    """
-    sink = MemoryAgentTransport()
-    pm = AgentPostman(sink)
-
-    out: list[CallerTaskEvent] = []
-
-    async def consume() -> None:
-        async for event in pm.aprobe(**_probe_call()):
-            out.append(event)
-
-    task = asyncio.create_task(consume())
-
-    await _until(lambda: any(isinstance(m, messages.ProbeRequest) for m in sink.sent))
-    request = next(m for m in sink.sent if isinstance(m, messages.ProbeRequest))
-    assert request.args == {"x": 1}
-    assert request.reference == "ref-1"
-
-    pm.handle_probe_response(messages.ProbeResponse(request=request.id, probe="p-1"))
-    pm.handle_execution_event(
-        messages.YieldEvent(task="p-1", event="e-1", returns={"0": "ok"})
-    )
-    pm.handle_execution_event(messages.CompletedEvent(task="p-1", event="e-2"))
-
-    await asyncio.wait_for(task, timeout=1.0)
-    assert [e.kind for e in out] == [TaskEventKind.YIELD, TaskEventKind.COMPLETED]
-    assert out[0].returns == {"0": "ok"}
-
-
-@pytest.mark.asyncio
-async def test_aprobe_surfaces_a_refusal() -> None:
-    """A probe against an action that did not declare allowProbe is refused."""
-    sink = MemoryAgentTransport()
-    pm = AgentPostman(sink)
-
-    async def consume() -> None:
-        async for _ in pm.aprobe(**_probe_call()):
-            pass
-
-    task = asyncio.create_task(consume())
-    await _until(lambda: any(isinstance(m, messages.ProbeRequest) for m in sink.sent))
-    request = next(m for m in sink.sent if isinstance(m, messages.ProbeRequest))
-
-    pm.handle_probe_response(
-        messages.ProbeResponse(request=request.id, error="allow_probe not declared")
-    )
-
-    with pytest.raises(AssignException, match="allow_probe"):
-        await asyncio.wait_for(task, timeout=1.0)
-
-
 async def _request_of(
     pm: AgentPostman, sink: MemoryAgentTransport, **kwargs: object
 ) -> messages.AssignRequest:
@@ -543,12 +481,26 @@ async def test_a_parent_that_ended_is_forgotten() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_finished_call_cancels_nothing_and_a_probe_fails_with_its_connection() -> (
-    None
-):
-    """A stream closed at its last event has nothing left to cancel. And a probe, which the
-    backend ends with the connection it was fired on, fails rather than waiting for an end
-    that was lost (a call does not: its request and its child's events are kept)."""
+async def test_a_call_says_it_is_ephemeral_only_when_it_is() -> None:
+    """The option reaches the wire from where a task's calls enter."""
+    sink = MemoryAgentTransport()
+    pm: Any = AgentPostman(sink)
+    for ephemeral in (True, False):
+        calling = asyncio.create_task(
+            _acall_raw(
+                kwargs={"x": 1}, implementation_id="i1", postman=pm, ephemeral=ephemeral
+            )
+        )
+        sent = len(sink.sent)
+        await _until(lambda sent=sent: len(sink.sent) > sent)
+        assert _last_request(sink).ephemeral is (True if ephemeral else None)
+        calling.cancel()
+        await asyncio.gather(calling, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_a_finished_call_cancels_nothing() -> None:
+    """A stream closed at its last event has nothing left to cancel."""
     sink = MemoryAgentTransport()
     pm = AgentPostman(sink)
 
@@ -568,16 +520,6 @@ async def test_a_finished_call_cancels_nothing_and_a_probe_fails_with_its_connec
         TaskEventKind.COMPLETED
     ]
     assert not [m for m in sink.sent if isinstance(m, messages.CancelRequest)]
-
-    async def probe() -> None:
-        async for _ in pm.aprobe(**_probe_call(action="a1")):
-            pass
-
-    probing = asyncio.create_task(probe())
-    await _until(lambda: any(isinstance(m, messages.ProbeRequest) for m in sink.sent))
-    pm.fail_probes()
-    with pytest.raises(AssignException, match="a probe is not resumed"):
-        await asyncio.wait_for(probing, timeout=1.0)
 
 
 @pytest.mark.asyncio

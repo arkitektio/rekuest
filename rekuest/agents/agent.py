@@ -803,7 +803,6 @@ class RekuestAgent(BaseAgent):
             message,
             (
                 messages.AssignResponse,
-                messages.ProbeResponse,
                 messages.StateRevisionResponse,
                 messages.ExecutionEvent,
             ),
@@ -818,7 +817,7 @@ class RekuestAgent(BaseAgent):
 
     def _process_caller_message(
         self,
-        message: "messages.AssignResponse | messages.ProbeResponse | messages.StateRevisionResponse | messages.ExecutionEvent",
+        message: "messages.AssignResponse | messages.StateRevisionResponse | messages.ExecutionEvent",
     ) -> None:
         """Route an answer to work this agent delegated to the caller postman.
 
@@ -829,8 +828,6 @@ class RekuestAgent(BaseAgent):
         """
         if isinstance(message, messages.AssignResponse):
             self.caller_postman.handle_assign_response(message)
-        elif isinstance(message, messages.ProbeResponse):
-            self.caller_postman.handle_probe_response(message)
         elif isinstance(message, messages.StateRevisionResponse):
             self.caller_postman.handle_state_revision_response(message)
         else:
@@ -857,10 +854,9 @@ class RekuestAgent(BaseAgent):
             release = getattr(self.transport, "release_sends", None)
             if release is not None:
                 release()
-        # Neither a probe nor a question survives the connection it was sent on.
+        # A question does not survive the connection it was sent on.
         postman = self.caller_postman
         if isinstance(postman, AgentPostman):
-            postman.fail_probes()
             postman.fail_questions()
         if (
             self.after_registration is not None

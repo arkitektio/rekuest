@@ -163,20 +163,6 @@ class _Lost:
         self.error = error
 
 
-def _response_id(
-    response: messages.AssignResponse | messages.ProbeResponse,
-) -> str | None:
-    """The id the backend assigned, whichever kind of answer this is.
-
-    An assign is answered with a durable ``task`` id; a probe with an ephemeral ``probe``
-    id (``p-…``). Everything downstream — the event queues, cancellation, cleanup — keys
-    off this one value, which is why the two flows can share a single path.
-    """
-    if isinstance(response, messages.ProbeResponse):
-        return response.probe
-    return response.task
-
-
 class AgentPostman:
     """A :class:`Postman` that originates work over the agent's socket.
 
@@ -210,11 +196,8 @@ class AgentPostman:
         # Max seconds to await a CANCELLED/INTERRUPTED confirmation when an assign
         # stream is cancelled. Bounds cancellation so it can never hang.
         self.cancel_timeout = cancel_timeout
-        # request id -> future resolved with the AssignResponse or ProbeResponse
-        self._pending_responses: dict[
-            str,
-            asyncio.Future[messages.AssignResponse | messages.ProbeResponse],
-        ] = {}
+        # request id -> future resolved with the AssignResponse
+        self._pending_responses: dict[str, asyncio.Future[messages.AssignResponse]] = {}
         # durable task id -> queue of ExecutionEvent mirrors
         self._task_queues: dict[str, asyncio.Queue[Any]] = {}
         # task id -> mirrors that arrived before the AssignResponse was processed
@@ -226,9 +209,6 @@ class AgentPostman:
         # names is cancelled, as nobody waits for it
         self._abandoned: set[str] = set()
         self._cancelling: set[asyncio.Future[None]] = set()
-        # request id of a probe under way -> the probe id its response named (None until
-        # then): what is failed when the connection drops (see fail_probes)
-        self._probes: dict[str, str | None] = {}
         # request ids of questions under way (a state's revision, an inquiry): unnumbered,
         # so an answer lost with its connection never comes (see fail_questions)
         self._questions: set[str] = set()
@@ -245,6 +225,7 @@ class AgentPostman:
         *,
         args: dict[str, Any],
         capture: bool = False,
+        ephemeral: bool = False,
         reference: str | None = None,
         hooks: Sequence[HookInput] | None = None,
         action: ID | None = None,
@@ -338,6 +319,7 @@ class AgentPostman:
             resolution=resolution,
             hooks=[h.model_dump(by_alias=True) for h in (hooks or [])],
             capture=capture,
+            ephemeral=ephemeral or None,
             step=step,
             prompt=prompt,
             state_requires=list(state_requires or ()),
@@ -354,64 +336,6 @@ class AgentPostman:
             self.inquire_after if inquire_after is None else inquire_after,
         ):
             yield event
-
-    async def aprobe(
-        self,
-        *,
-        args: dict[str, Any],
-        reference: str | None = None,
-        action: ID | None = None,
-        implementation: ID | None = None,
-        action_hash: ActionHash | None = None,
-        escalate_to_interrupt: bool = False,
-        cancel_timeout: float | None = None,
-    ) -> AsyncGenerator[CallerTaskEvent, None]:
-        """Fire a probe over the agent socket and stream its events.
-
-        A probe is an ephemeral, zero-persistence invocation under this agent's own
-        identity: no server-side history, no replay or recovery, and no task tree — probes
-        are always provenance roots. Only actions declaring ``allowProbe`` accept one.
-
-        It therefore takes a narrower call description than :meth:`aassign`: no parent, no
-        dependency resolution and no hooks, because none of them can apply.
-
-        The event stream is shaped exactly like :meth:`aassign`'s; the id it is keyed by is
-        the probe id (``p-…``) rather than a durable task id. Resends are *not* idempotent:
-        there is no durable row to dedupe against, so a resend after a lost response fires a
-        new probe.
-        """
-        request_reference = reference or str(uuid.uuid4())
-        request = messages.ProbeRequest(
-            reference=request_reference,
-            args=dict(args or {}),
-            action=action,
-            action_hash=action_hash,
-            implementation=implementation,
-        )
-        async for event in self._astream(
-            request,
-            request_reference,
-            escalate_to_interrupt,
-            cancel_timeout,
-        ):
-            yield event
-
-    def fail_probes(self) -> None:
-        """The connection was made anew: fail every probe still under way.
-
-        A call to another action survives a dropped connection: its request is numbered
-        and kept until acknowledged, and its answer and its child's events are commands
-        the backend keeps until this agent acknowledged them. A probe is none of that. It
-        is ephemeral, the backend ends it when the connection drops, and firing it again
-        would run it twice: it fails here rather than waiting for an end that was lost.
-        """
-        lost = "The connection dropped while the probe ran; a probe is not resumed."
-        for request_id, probe in list(self._probes.items()):
-            future = self._pending_responses.get(request_id)
-            if future is not None and not future.done():
-                future.set_exception(AssignException(lost))
-            elif probe is not None and probe in self._task_queues:
-                self._task_queues[probe].put_nowait(_Lost(lost))
 
     def fail_questions(self) -> None:
         """The connection was made anew: fail every question still waiting for its answer.
@@ -548,7 +472,7 @@ class AgentPostman:
 
     async def _astream(
         self,
-        request: messages.AssignRequest | messages.ProbeRequest,
+        request: messages.AssignRequest,
         reference: str,
         escalate_to_interrupt: bool,
         cancel_timeout: float | None,
@@ -560,22 +484,14 @@ class AgentPostman:
         (:meth:`ainquire`), and again after every further such silence. Asking changes
         nothing but this: an agent that no longer knows the task has lost it, the backend
         ends the task as lost, and that end is what this stream then yields.
-
-        Shared by assigns and probes: the two differ only in which request goes out and
-        which field of the answer carries the id, so the correlation, cancellation and
-        cleanup below are identical for both.
         """
         loop = asyncio.get_running_loop()
-        response_future: asyncio.Future[
-            messages.AssignResponse | messages.ProbeResponse
-        ] = loop.create_future()
+        response_future: asyncio.Future[messages.AssignResponse] = loop.create_future()
         self._pending_responses[request.id] = response_future
 
         task: str | None = None
         queue: asyncio.Queue[messages.ExecutionEvent | _Lost] | None = None
         ended = False
-        if isinstance(request, messages.ProbeRequest):
-            self._probes[request.id] = None
         try:
             await self.sink.asend(request)
             response = await response_future
@@ -586,15 +502,13 @@ class AgentPostman:
                 if response.error.startswith(STATEFUL_NEEDS_AGENT):
                     raise StatefulNeedsAgent(response.error)
                 raise AssignException(response.error)
-            task = _response_id(response)
+            task = response.task
             if not task:
                 raise AssignException(
                     "The backend acked the request without an id and without an error."
                 )
 
             queue = self._register_task(reference, task)
-            if request.id in self._probes:
-                self._probes[request.id] = task
 
             # A child found again (created=False) gets its events so far replayed, and live
             # ones may overlap with them: the same event arrives a second time.
@@ -634,7 +548,7 @@ class AgentPostman:
                     if cancel_timeout is not None
                     else self.cancel_timeout,
                 )
-            elif task is None and isinstance(request, messages.AssignRequest):
+            elif task is None:
                 # Given up before the answer came. The request is kept until the backend
                 # has it, so the child will be made: it is cancelled when its answer says
                 # which task it is.
@@ -649,7 +563,6 @@ class AgentPostman:
             raise
         finally:
             self._pending_responses.pop(request.id, None)
-            self._probes.pop(request.id, None)
             if task is not None:
                 self._task_queues.pop(task, None)
                 self._orphan_by_task.pop(task, None)
@@ -739,11 +652,9 @@ class AgentPostman:
 
     # ------------------------------------------------------------------- inbound
 
-    def handle_response(
-        self, message: messages.AssignResponse | messages.ProbeResponse
-    ) -> None:
-        """Resolve the waiting ``aassign``/``aprobe`` with the backend's response."""
-        task = _response_id(message)
+    def handle_response(self, message: messages.AssignResponse) -> None:
+        """Resolve the waiting ``aassign`` with the backend's response."""
+        task = message.task
         future = self._pending_responses.get(message.request)
         if future is None or future.done():
             # Nobody waits for this answer: its call was given up, or was made by a process
@@ -860,10 +771,6 @@ class AgentPostman:
         future = self._pending_responses.get(message.request)
         if future is not None and not future.done():
             future.set_result(message)
-
-    def handle_probe_response(self, message: messages.ProbeResponse) -> None:
-        """Resolve the waiting ``aprobe`` with its ``ProbeResponse``."""
-        self.handle_response(message)
 
     def handle_execution_event(self, message: messages.ExecutionEvent) -> None:
         """Route a task-event mirror to its task queue (buffering if the response is in flight)."""
