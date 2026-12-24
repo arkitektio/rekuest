@@ -241,6 +241,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         on_lost: str | None = None,
         max_resumes: int | None = None,
         inquire_after: float | None = None,
+        balance: str | None = None,
         on_agent: "AgentTarget | None" = None,
         bind: "Bindings | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
@@ -279,8 +280,11 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             max_resumes: How often it may be sent again after that (3 by default).
             inquire_after: Seconds of silence after which the agent is asked whether it is
                 still on it (30 by default). ``0`` never asks.
-            on_agent: The agent to run on: its id, or a fetched agent. By default any free
-                one. An action that uses its agent's state needs it; an implementation
+            balance: Which agent runs it when several could: ``"LEAST_BUSY"`` (the default)
+                the one with the fewest open tasks, ``"ROUND_ROBIN"`` each in turn, or
+                ``"RANDOM"``. With ``on_agent`` there is nothing to choose.
+            on_agent: The agent to run on: its id, or a fetched agent. By default
+                ``balance`` picks one. An action that uses its agent's state needs it; an implementation
                 already names its agent, and refuses it.
             bind: The agents its dependencies use, by parameter name
                 (``{"camera": scope, "racks": [a, b]}``). The others are found for you.
@@ -313,6 +317,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             on_lost=on_lost,
             max_resumes=max_resumes,
             inquire_after=inquire_after,
+            balance=balance,
             on_agent=on_agent,
             bind=bind,
             **kwargs,
@@ -332,7 +337,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
 
         Takes every option of :meth:`acall` as a keyword: ``on_agent``, ``bind``, ``policy``,
         ``state_requires``, ``on_lost``, ``max_resumes``, ``ephemeral``, ``reference``,
-        ``cancel_timeout``, ``escalate_to_interrupt``, ``inquire_after``, ``capture``, ``hooks``.
+        ``cancel_timeout``, ``escalate_to_interrupt``, ``inquire_after``, ``balance``, ``capture``, ``hooks``.
         Of a generator action it returns the last value; :meth:`iterate` gives every one.
         """
         self._refuse_in_task("call")
@@ -355,6 +360,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         on_lost: str | None = None,
         max_resumes: int | None = None,
         inquire_after: float | None = None,
+        balance: str | None = None,
         on_agent: "AgentTarget | None" = None,
         bind: "Bindings | None" = None,
     ) -> Any:  # noqa: ANN401 -- the raw backend payload
@@ -381,6 +387,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             on_lost=on_lost,
             max_resumes=max_resumes,
             inquire_after=inquire_after,
+            balance=balance,
             on_agent=on_agent,
             bind=bind,
         )
@@ -402,6 +409,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         on_lost: str | None = None,
         max_resumes: int | None = None,
         inquire_after: float | None = None,
+        balance: str | None = None,
         on_agent: "AgentTarget | None" = None,
         bind: "Bindings | None" = None,
     ) -> AsyncGenerator[Any, None]:
@@ -425,6 +433,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             on_lost=on_lost,
             max_resumes=max_resumes,
             inquire_after=inquire_after,
+            balance=balance,
             on_agent=on_agent,
             bind=bind,
         ):
@@ -445,6 +454,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         on_lost: str | None = None,
         max_resumes: int | None = None,
         inquire_after: float | None = None,
+        balance: str | None = None,
         on_agent: "AgentTarget | None" = None,
         bind: "Bindings | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
@@ -475,6 +485,7 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
             on_lost=on_lost,
             max_resumes=max_resumes,
             inquire_after=inquire_after,
+            balance=balance,
             on_agent=on_agent,
             bind=bind,
             **kwargs,

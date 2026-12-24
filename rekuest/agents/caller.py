@@ -245,6 +245,7 @@ class AgentPostman:
         inquire_after: float | None = None,
         on_lost: messages.OnLost | None = None,
         max_resumes: int | None = None,
+        balance: messages.Balance | None = None,
         ticket: int | None = None,
     ) -> AsyncGenerator[CallerTaskEvent, None]:
         """Originate a task over the agent socket and stream its events.
@@ -316,6 +317,7 @@ class AgentPostman:
             state_requires=list(state_requires or ()),
             on_lost=on_lost,
             max_resumes=max_resumes,
+            balance=balance,
             # Where in the running trace the call is made: the child continues from here.
             traceparent=current_traceparent(),
         )

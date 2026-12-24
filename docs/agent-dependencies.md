@@ -83,9 +83,10 @@ whole run:
 3. At least `min` have to be left, or the workflow does not start. Without a `min` that is one.
 4. With more than `max`, the least busy are kept.
 
-Each call then goes to the least busy of them, the one with the fewest open tasks. An app that
-is started later joins the next run. If the action uses its agent's state and several agents
-are left, the workflow does not start: say which one with `bind`.
+Each call then goes to the least busy of them, the one with the fewest open tasks, unless the
+method's `@policy(balance=...)` says [otherwise](./calling.md#choosing-among-several-balance).
+An app that is started later joins the next run. If the action uses its agent's state and
+several agents are left, the workflow does not start: say which one with `bind`.
 
 An agent you name with `bind` is never passed over. If it cannot do what is demanded, the
 workflow does not start.

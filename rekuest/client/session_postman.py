@@ -168,6 +168,7 @@ class SessionPostman(KoiledModel):
         on_lost: str | None = None,
         max_resumes: int | None = None,
         inquire_after: float | None = None,
+        balance: str | None = None,
         deadman: int | None = None,
     ) -> AsyncGenerator[TaskEventChange, None]:
         """Originate a root task over the session and stream its events, in order.
@@ -192,6 +193,7 @@ class SessionPostman(KoiledModel):
             policy=policy,
             on_lost=on_lost,
             max_resumes=max_resumes,
+            balance=balance,
             state_requires=(
                 tuple(
                     StateRequirementInput.model_validate(requirement.model_dump())

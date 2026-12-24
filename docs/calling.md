@@ -58,9 +58,9 @@ rekuest.call(implementation, x=21)  # one agent's implementation of an action
 rekuest.call(double, x=21)  # a function registered on the app you are connected as
 ```
 
-Name an **action** and the server picks the least busy online agent
-that offers it. Name an
-**implementation** and it runs on that implementation's agent.
+Name an **action** and the server picks the least busy online agent that offers it ([or
+another way](#choosing-among-several-balance)). Name an **implementation** and it runs on that
+implementation's agent.
 
 ## Passing arguments
 
@@ -203,6 +203,7 @@ All are optional keywords, and most calls need none.
 | Option | Default | What it does |
 |---|---|---|
 | [`on_agent`](#choosing-the-agent-on_agent) | the least busy online one | The agent to run on: its id, or a fetched agent. |
+| [`balance`](#choosing-among-several-balance) | `LEAST_BUSY` | How the server picks when several agents could run it. |
 | [`bind`](#choosing-what-a-workflow-uses-bind) ¹ | resolved, if `auto_resolvable` | The agents a workflow's dependencies use. |
 | [`policy`](#running-unattended-policy) ¹ | `ASK` | Whether a person approves the calls the task makes. |
 | [`prompt`](#saying-why-prompt) ² | none | What that person is told about why. |
@@ -232,6 +233,32 @@ rekuest.call(snap, exposure_ms=10, on_agent="7")  # by id
 
 An action that uses its agent's state always needs one, and raises `StatefulNeedsAgent`
 without. An implementation already names its agent, so giving both is a `ValueError`.
+
+### Choosing among several: `balance`
+
+When it does not matter which agent runs it, say how the server is to pick one:
+
+| `balance` | Picks | Use it when |
+|---|---|---|
+| `"LEAST_BUSY"` | the agent with the fewest open tasks | calls take differently long (the default) |
+| `"ROUND_ROBIN"` | the one that was given this action longest ago | every machine should get its share, e.g. to wear them evenly |
+| `"RANDOM"` | any | you want no pattern, e.g. to compare machines |
+
+```python
+rekuest.call(count_cells, image, balance="ROUND_ROBIN")
+```
+
+An open task counts the same whether it is quick or slow. A workflow says it for its own
+calls, on the method of the protocol:
+
+```python
+@app.declare(app="cell-counter", auto_resolvable=True)
+class Counter(Protocol):
+    @policy(balance="ROUND_ROBIN")
+    def count_cells(self, image: Image) -> int:
+        """Count Cells"""
+        ...
+```
 
 ### Choosing what a workflow uses: `bind`
 
