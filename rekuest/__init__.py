@@ -3,8 +3,7 @@
 An app is declared with :mod:`arkitekt_spec.declare` and executed by the core in
 :mod:`arkitekt_runtime`. rekuest runs it in distributed mode: an agent registers the
 declaration with a rekuest server over a websocket
-(:mod:`rekuest.agents.transport.websocket`, :mod:`rekuest.agents.control`), is assigned
-work, and calls other agents' actions through the server
+(:mod:`rekuest.agents.transport.websocket`), is assigned work, and calls other agents' actions through the server
 (:mod:`rekuest.agents.caller`). The GraphQL clients are :mod:`rekuest.client`, the types
 they send by id :mod:`rekuest.structures`; :mod:`rekuest.arkitekt` is the agent provider
 ``run(app)`` uses.

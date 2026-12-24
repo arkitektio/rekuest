@@ -1,10 +1,2 @@
-class IoError(Exception):
-    """Base class for IO Errors"""
-
-    pass
-
-
-class UploadError(IoError):
+class UploadError(Exception):
     """Error while uploading to the DataLayer"""
-
-    pass

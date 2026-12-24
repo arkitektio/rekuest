@@ -20,10 +20,10 @@ query retrieveall {
   }
 }
 
-query SearchActions($search: String, $values: [ID!]) {
+query SearchActions($search: String, $values: [ID!], $limit: Int, $offset: Int) {
   options: actions(
     filters: { name: { iContains: $search }, ids: $values }
-    pagination: { limit: 10 }
+    pagination: {limit: $limit, offset: $offset}
   ) {
     label: name
     value: id

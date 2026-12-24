@@ -139,17 +139,15 @@ projects:
           Any: typing.Any
           AnyInput: typing.Any
           JSONSerializable: rekuest.scalars.JSONSerializable
-          UISchema: rekuest.scalars.UISchema
           AnyDefault: typing.Any
           Args: rekuest.scalars.Args
           Props: rekuest.scalars.Props
-          ValueMap: rekuest.scalars.ValueMap
           MediaLike: rekuest.scalars.MediaLike
           ID: rath.scalars.ID
           ActionHash: rekuest.scalars.ActionHash
           Arg: typing.Any
           Identifier: rekuest.scalars.Identifier
-          SearchQuery: rekuest.scalars.SearchQuery
+          SearchQuery: arkitekt_spec.scalars.SearchQuery
         additional_bases:
           CreateBlokInput:
             - arkitekt_spec.declare.traits.blok.CreateBlokInputTrait
@@ -200,10 +198,10 @@ projects:
           - type: turms.plugins.fragments.FragmentsPlugin
           - type: turms.plugins.operations.OperationsPlugin
           - type: turms.plugins.client.ClientPlugin
-            # Every operation is a method of RekuestApi, which Rekuest (and the
-            # internal RekuestGraphQL) mix in. Each method hands its operation to
-            # execute/aexecute/subscribe/asubscribe of self, which those two
-            # clients implement over their rath.
+            # Every operation is a method of RekuestApi, which Rekuest (and
+            # its subclass RekuestCaller) mixes in. Each method hands its operation to
+            # execute/aexecute/subscribe/asubscribe of self, which
+            # Rekuest implements over its rath.
             client_class: RekuestApi
             # Everything but what starts or steers a task (graphql/caller/), whose
             # scope (rekuest_root_call) an app asks for only by taking in the caller.
@@ -223,7 +221,7 @@ projects:
             reserved_from:
               - rekuest.client.client.Rekuest
             coercible_scalars:
-              SearchQuery: rekuest.scalars.SearchQueryCoercible
+              SearchQuery: arkitekt_spec.scalars.SearchQuery
               ID: rath.scalars.IDCoercible
             expand_input_types:
               - input
@@ -243,7 +241,7 @@ projects:
                   argument: required_scopes
                 combine: union
             coercible_scalars:
-              SearchQuery: rekuest.scalars.SearchQueryCoercible
+              SearchQuery: arkitekt_spec.scalars.SearchQuery
               ID: rath.scalars.IDCoercible
             expand_input_types:
               - input
@@ -256,17 +254,15 @@ projects:
           Any: typing.Any
           AnyInput: typing.Any
           JSONSerializable: rekuest.scalars.JSONSerializable
-          UISchema: rekuest.scalars.UISchema
           AnyDefault: typing.Any
           Args: rekuest.scalars.Args
           Props: rekuest.scalars.Props
-          ValueMap: rekuest.scalars.ValueMap
           MediaLike: rekuest.scalars.MediaLike
           ID: rath.scalars.ID
           ActionHash: rekuest.scalars.ActionHash
           Arg: typing.Any
           Identifier: rekuest.scalars.Identifier
-          SearchQuery: rekuest.scalars.SearchQuery
+          SearchQuery: arkitekt_spec.scalars.SearchQuery
           JSON: typing.Any
         additional_bases:
           Action:

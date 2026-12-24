@@ -10,20 +10,20 @@ query GetTestResult($id: ID!) {
   }
 }
 
-query SearchTestCases($search: String, $values: [ID!]) {
+query SearchTestCases($search: String, $values: [ID!], $limit: Int, $offset: Int) {
   options: testCases(
     filters: { name: { iContains: $search }, ids: $values }
-    pagination: { limit: 10 }
+    pagination: {limit: $limit, offset: $offset}
   ) {
     label: name
     value: id
   }
 }
 
-query SearchTestResults($search: String, $values: [ID!]) {
+query SearchTestResults($search: String, $values: [ID!], $limit: Int, $offset: Int) {
   options: testResults(
     filters: { search: $search, ids: $values }
-    pagination: { limit: 10 }
+    pagination: {limit: $limit, offset: $offset}
   ) {
     label: createdAt
     value: id

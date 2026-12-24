@@ -139,7 +139,7 @@ See [Workflows](docs/workflows.md).
 | --- | --- |
 | `rekuest.arkitekt` | The agent provider (`rekuest_provider`) |
 | `rekuest.structures` | The `@rekuest/*` structures |
-| `rekuest.agents` | The agent, its websocket transport, control channel and caller |
+| `rekuest.agents` | The agent, its websocket transport and caller |
 | `rekuest.client` | `Rekuest`, the GraphQL client, and its postman |
 | `rekuest.api.schema` | The generated GraphQL operations and types |
 | `rekuest.protocol` | The wire protocol the agent speaks with the server |

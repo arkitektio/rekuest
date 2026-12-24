@@ -2890,28 +2890,6 @@ class BaseCatalogQuery(BaseModel):
         """Meta class for BaseCatalog """
         document = 'fragment CatalogArgument on CatalogArgument {\n  key\n  port {\n    kind\n    tree\n    __typename\n  }\n  required\n  description\n  __typename\n}\n\nfragment CatalogOperation on CatalogOperation {\n  name\n  description\n  returns {\n    kind\n    tree\n    __typename\n  }\n  arguments {\n    ...CatalogArgument\n    __typename\n  }\n  __typename\n}\n\nquery BaseCatalog {\n  baseCatalog {\n    name\n    version\n    description\n    operations {\n      ...CatalogOperation\n      __typename\n    }\n    __typename\n  }\n}'
 
-class GetMeActionsQueryActions(Callable, BaseModel):
-    """Represents an executable action in the system."""
-    typename: Literal['Action'] = Field(alias='__typename', default='Action', exclude=True)
-    id: ID
-    'Unique ID of the action.'
-    name: str
-    'Name of the action.'
-    model_config = ConfigDict(frozen=True)
-
-class GetMeActionsQuery(BaseModel):
-    """No documentation found for this operation."""
-    actions: tuple[GetMeActionsQueryActions, ...]
-    'List of all available actions.'
-
-    class Arguments(BaseModel):
-        """Arguments for GetMeActions """
-        pass
-
-    class Meta:
-        """Meta class for GetMeActions """
-        document = 'query GetMeActions {\n  actions {\n    id\n    name\n    __typename\n  }\n}'
-
 class GetImplementationQuery(BaseModel):
     """No documentation found for this operation."""
     implementation: Implementation
@@ -3061,10 +3039,12 @@ class SearchActionsQuery(BaseModel):
         """Arguments for SearchActions """
         search: str | None = Field(default=None)
         values: list[ID] | None = Field(default=None)
+        limit: int | None = Field(default=None)
+        offset: int | None = Field(default=None)
 
     class Meta:
         """Meta class for SearchActions """
-        document = 'query SearchActions($search: String, $values: [ID!]) {\n  options: actions(\n    filters: {name: {iContains: $search}, ids: $values}\n    pagination: {limit: 10}\n  ) {\n    label: name\n    value: id\n    __typename\n  }\n}'
+        document = 'query SearchActions($search: String, $values: [ID!], $limit: Int, $offset: Int) {\n  options: actions(\n    filters: {name: {iContains: $search}, ids: $values}\n    pagination: {limit: $limit, offset: $offset}\n  ) {\n    label: name\n    value: id\n    __typename\n  }\n}'
 
 class ListActionsQuery(BaseModel):
     """No documentation found for this operation."""
@@ -3367,10 +3347,12 @@ class SearchImplementationsQuery(BaseModel):
         """Arguments for SearchImplementations """
         search: str | None = Field(default=None)
         values: list[ID] | None = Field(default=None)
+        limit: int | None = Field(default=None)
+        offset: int | None = Field(default=None)
 
     class Meta:
         """Meta class for SearchImplementations """
-        document = 'query SearchImplementations($search: String, $values: [ID!]) {\n  options: implementations(\n    filters: {interface: {iContains: $search}, ids: $values}\n    pagination: {limit: 10}\n  ) {\n    label: name\n    value: id\n    __typename\n  }\n}'
+        document = 'query SearchImplementations($search: String, $values: [ID!], $limit: Int, $offset: Int) {\n  options: implementations(\n    filters: {interface: {iContains: $search}, ids: $values}\n    pagination: {limit: $limit, offset: $offset}\n  ) {\n    label: name\n    value: id\n    __typename\n  }\n}'
 
 class ImplementationsForQuery(BaseModel):
     """No documentation found for this operation."""
@@ -3443,10 +3425,12 @@ class SearchTestCasesQuery(BaseModel):
         """Arguments for SearchTestCases """
         search: str | None = Field(default=None)
         values: list[ID] | None = Field(default=None)
+        limit: int | None = Field(default=None)
+        offset: int | None = Field(default=None)
 
     class Meta:
         """Meta class for SearchTestCases """
-        document = 'query SearchTestCases($search: String, $values: [ID!]) {\n  options: testCases(\n    filters: {name: {iContains: $search}, ids: $values}\n    pagination: {limit: 10}\n  ) {\n    label: name\n    value: id\n    __typename\n  }\n}'
+        document = 'query SearchTestCases($search: String, $values: [ID!], $limit: Int, $offset: Int) {\n  options: testCases(\n    filters: {name: {iContains: $search}, ids: $values}\n    pagination: {limit: $limit, offset: $offset}\n  ) {\n    label: name\n    value: id\n    __typename\n  }\n}'
 
 class SearchTestResultsQueryOptions(BaseModel):
     """Result from executing a test case with specific implementations."""
@@ -3466,10 +3450,12 @@ class SearchTestResultsQuery(BaseModel):
         """Arguments for SearchTestResults """
         search: str | None = Field(default=None)
         values: list[ID] | None = Field(default=None)
+        limit: int | None = Field(default=None)
+        offset: int | None = Field(default=None)
 
     class Meta:
         """Meta class for SearchTestResults """
-        document = 'query SearchTestResults($search: String, $values: [ID!]) {\n  options: testResults(\n    filters: {search: $search, ids: $values}\n    pagination: {limit: 10}\n  ) {\n    label: createdAt\n    value: id\n    __typename\n  }\n}'
+        document = 'query SearchTestResults($search: String, $values: [ID!], $limit: Int, $offset: Int) {\n  options: testResults(\n    filters: {search: $search, ids: $values}\n    pagination: {limit: $limit, offset: $offset}\n  ) {\n    label: createdAt\n    value: id\n    __typename\n  }\n}'
 
 class ListToolboxesQuery(BaseModel):
     """No documentation found for this operation."""
@@ -5544,32 +5530,6 @@ Returns:
         variables: dict[str, builtins.object] = {}
         return self.execute(BaseCatalogQuery, variables).base_catalog
 
-    async def aget_me_actions(self) -> tuple[GetMeActionsQueryActions, ...]:
-        """GetMeActions 
-
-List of all available actions.
-
-Args:
-
-Returns:
-    list[GetMeActionsQueryActions]
-"""
-        variables: dict[str, builtins.object] = {}
-        return (await self.aexecute(GetMeActionsQuery, variables)).actions
-
-    def get_me_actions(self) -> tuple[GetMeActionsQueryActions, ...]:
-        """GetMeActions 
-
-List of all available actions.
-
-Args:
-
-Returns:
-    list[GetMeActionsQueryActions]
-"""
-        variables: dict[str, builtins.object] = {}
-        return self.execute(GetMeActionsQuery, variables).actions
-
     async def aget_implementation(self, id: IDCoercible) -> Implementation:
         """GetImplementation 
 
@@ -5790,7 +5750,7 @@ Returns:
         variables: dict[str, builtins.object] = {}
         return self.execute(RetrieveallQuery, variables).actions
 
-    async def asearch_actions(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchActionsQueryOptions, ...]:
+    async def asearch_actions(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchActionsQueryOptions, ...]:
         """SearchActions 
 
 List of all available actions.
@@ -5798,6 +5758,8 @@ List of all available actions.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchActionsQueryActions]
@@ -5807,9 +5769,13 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return (await self.aexecute(SearchActionsQuery, variables)).options
 
-    def search_actions(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchActionsQueryOptions, ...]:
+    def search_actions(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchActionsQueryOptions, ...]:
         """SearchActions 
 
 List of all available actions.
@@ -5817,6 +5783,8 @@ List of all available actions.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchActionsQueryActions]
@@ -5826,6 +5794,10 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return self.execute(SearchActionsQuery, variables).options
 
     async def alist_actions(self, filters: ActionFilter | None | UnsetType=UNSET, pagination: OffsetPaginationInput | None | UnsetType=UNSET) -> tuple[ListAction, ...]:
@@ -6356,7 +6328,7 @@ Returns:
         variables['id'] = id
         return self.execute(TaskRunViewQuery, variables).task
 
-    async def asearch_implementations(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchImplementationsQueryOptions, ...]:
+    async def asearch_implementations(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchImplementationsQueryOptions, ...]:
         """SearchImplementations 
 
 All registered implementations.
@@ -6364,6 +6336,8 @@ All registered implementations.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchImplementationsQueryImplementations]
@@ -6373,9 +6347,13 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return (await self.aexecute(SearchImplementationsQuery, variables)).options
 
-    def search_implementations(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchImplementationsQueryOptions, ...]:
+    def search_implementations(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchImplementationsQueryOptions, ...]:
         """SearchImplementations 
 
 All registered implementations.
@@ -6383,6 +6361,8 @@ All registered implementations.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchImplementationsQueryImplementations]
@@ -6392,6 +6372,10 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return self.execute(SearchImplementationsQuery, variables).options
 
     async def aimplementations_for(self, hash: ActionHash) -> tuple[Implementation, ...]:
@@ -6522,7 +6506,7 @@ Returns:
         variables['id'] = id
         return self.execute(GetTestResultQuery, variables).test_result
 
-    async def asearch_test_cases(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchTestCasesQueryOptions, ...]:
+    async def asearch_test_cases(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchTestCasesQueryOptions, ...]:
         """SearchTestCases 
 
 All test cases.
@@ -6530,6 +6514,8 @@ All test cases.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchTestCasesQueryTestCases]
@@ -6539,9 +6525,13 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return (await self.aexecute(SearchTestCasesQuery, variables)).options
 
-    def search_test_cases(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchTestCasesQueryOptions, ...]:
+    def search_test_cases(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchTestCasesQueryOptions, ...]:
         """SearchTestCases 
 
 All test cases.
@@ -6549,6 +6539,8 @@ All test cases.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchTestCasesQueryTestCases]
@@ -6558,9 +6550,13 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return self.execute(SearchTestCasesQuery, variables).options
 
-    async def asearch_test_results(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchTestResultsQueryOptions, ...]:
+    async def asearch_test_results(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchTestResultsQueryOptions, ...]:
         """SearchTestResults 
 
 Test results associated with test cases.
@@ -6568,6 +6564,8 @@ Test results associated with test cases.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchTestResultsQueryTestResults]
@@ -6577,9 +6575,13 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return (await self.aexecute(SearchTestResultsQuery, variables)).options
 
-    def search_test_results(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET) -> tuple[SearchTestResultsQueryOptions, ...]:
+    def search_test_results(self, search: str | None | UnsetType=UNSET, values: list[IDCoercible] | None | UnsetType=UNSET, limit: int | None | UnsetType=UNSET, offset: int | None | UnsetType=UNSET) -> tuple[SearchTestResultsQueryOptions, ...]:
         """SearchTestResults 
 
 Test results associated with test cases.
@@ -6587,6 +6589,8 @@ Test results associated with test cases.
 Args:
     search (str | None, optional): No description. 
     values (list[ID] | None, optional): No description. 
+    limit (int | None, optional): No description. 
+    offset (int | None, optional): No description. 
 
 Returns:
     list[SearchTestResultsQueryTestResults]
@@ -6596,6 +6600,10 @@ Returns:
             variables['search'] = search
         if values is not UNSET:
             variables['values'] = values
+        if limit is not UNSET:
+            variables['limit'] = limit
+        if offset is not UNSET:
+            variables['offset'] = offset
         return self.execute(SearchTestResultsQuery, variables).options
 
     async def alist_toolboxes(self, pagination: OffsetPaginationInput | None | UnsetType=UNSET, filters: ToolboxFilter | None | UnsetType=UNSET, ordering: list[ToolboxOrder] | None | UnsetType=UNSET) -> tuple[ListToolbox, ...]:

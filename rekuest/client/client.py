@@ -7,7 +7,6 @@ from typing import (
     Any,
     ClassVar,
     Self,
-    TypeVar,
 )
 
 from arkitekt_runtime.invoke import AgentTarget, Bindings
@@ -15,7 +14,6 @@ from arkitekt_runtime.postmans.types import Postman
 from arkitekt_runtime.types import TaskPolicy
 from arkitekt_spec.declare.client import client
 from arkitekt_spec.declare.errors import RootOnlyCallError
-from arkitekt_spec.declare.protocol.types import AnyFunction
 from arkitekt_spec.declare.register import WrappedFunction
 from arkitekt_spec.declare.task import HookInput, StateRequirement
 from arkitekt_spec.declare.tested import tested_against
@@ -41,8 +39,6 @@ from rekuest.client.rath import RekuestRath
 #: registered. Only the client can turn the last two into the first -- that takes GraphQL.
 CallTarget = Action | Implementation | WrappedFunction[Any, Any] | ID | str
 
-
-T = TypeVar("T", bound=AnyFunction)
 
 TESTED = tested_against("rekuest")
 """The rekuest server this release wants: the one its release job tested it against."""
