@@ -6956,7 +6956,7 @@ Args:
     not_before: Hold the task back until then: it is persisted now but only dispatched once due. A time in the past (or none) dispatches immediately.
     policy: Whether the work the agents ask for under this task waits for a person: ASK (the default) holds every child an agent assigns until someone approves it, AUTO runs it without asking (auto-mode). Honoured on a root only: a child always takes its parent's.
     state_requires: What the agent's state must hold for the task to run. Refused unless the agent says it tests them, and for a state or path its declaration does not have.
-    on_lost: What to do with the task should its agent be lost while it runs: FAIL, RESUME (workflows) or RESTART (idempotent actions). Not set, a workflow resumes from what it recorded and anything else ends LOST.
+    on_lost: What to do with the task should its agent be lost while it runs: FAIL, RESUME (workflows) or RESTART (anything else, from the start). Not set, a workflow resumes from what it recorded and anything else ends LOST.
     max_resumes: How often the task may be sent again (resumed or restarted) after its agent was lost, before it ends LOST after all. Not set, the server's own limit applies; 0 is never.
     space: The space (in the caller's organization) the run is started in: where a client draws the action's overlay over the placed agents (`Task.space`). Only a UI reads it; nothing runs differently. Honoured on a root only.
     duration_seconds: How long the task is expected to take, in seconds. Not set, the implementation's estimate (else an hour) for a scheduled task.
@@ -7041,7 +7041,7 @@ Args:
     not_before: Hold the task back until then: it is persisted now but only dispatched once due. A time in the past (or none) dispatches immediately.
     policy: Whether the work the agents ask for under this task waits for a person: ASK (the default) holds every child an agent assigns until someone approves it, AUTO runs it without asking (auto-mode). Honoured on a root only: a child always takes its parent's.
     state_requires: What the agent's state must hold for the task to run. Refused unless the agent says it tests them, and for a state or path its declaration does not have.
-    on_lost: What to do with the task should its agent be lost while it runs: FAIL, RESUME (workflows) or RESTART (idempotent actions). Not set, a workflow resumes from what it recorded and anything else ends LOST.
+    on_lost: What to do with the task should its agent be lost while it runs: FAIL, RESUME (workflows) or RESTART (anything else, from the start). Not set, a workflow resumes from what it recorded and anything else ends LOST.
     max_resumes: How often the task may be sent again (resumed or restarted) after its agent was lost, before it ends LOST after all. Not set, the server's own limit applies; 0 is never.
     space: The space (in the caller's organization) the run is started in: where a client draws the action's overlay over the placed agents (`Task.space`). Only a UI reads it; nothing runs differently. Honoured on a root only.
     duration_seconds: How long the task is expected to take, in seconds. Not set, the implementation's estimate (else an hour) for a scheduled task.
