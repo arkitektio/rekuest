@@ -245,32 +245,54 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         bind: "Bindings | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
     ) -> Any:  # noqa: ANN401 -- whatever the action returns
-        """Call an action as a root task, through this client's own postman.
+        """Call an action and return its result::
 
-        ``policy`` says whether the work agents ask for under it waits for a person:
-        ASK (the server's default) holds every child until someone approves it, AUTO
-        (auto-mode) lets them run. Unattended runs -- scripts, tests -- pass AUTO.
+            await rekuest.acall(double, x=21)
+            await rekuest.acall(snap, exposure_ms=10, on_agent=scope)
+            await rekuest.acall(process, slides=slides, policy=TaskPolicy.AUTO)
 
-        ``state_requires`` is what the agent's state must hold for the call to run
-        (:class:`~arkitekt_spec.declare.task.StateRequirement`). The agent tests it with
-        the task's locks held; when it does not hold, nothing runs and this raises
-        :class:`~arkitekt_spec.declare.errors.StatePreconditionFailed`.
+        A structure comes back as a :class:`~arkitekt_runtime.ref.Ref`: ``.to(Image)``
+        fetches it. ``docs/calling.md`` has an example of every option.
 
-        ``ephemeral`` is for previews: the server drops the task, and what it calls, a while
-        after it ended (a day by default). A task that returned a stored structure keeps its
-        row, without its history; data it made and did not return loses that record.
+        Args:
+            target: The action: its id, a fetched action or implementation, or a function
+                registered on this app.
+            *args: The action's arguments, in the order it declares them.
+            reference: Your own name for this call. The same call under the same name finds
+                the first task instead of starting another. Made up when left out.
+            hooks: Actions the server starts along with the task.
+            capture: Put what the action prints into the task's log. Its agent starts no
+                other task meanwhile.
+            ephemeral: For previews: the server drops the task, and what it called, a while
+                after it ended (a day by default). A structure it returned keeps its record,
+                other data it made does not.
+            escalate_to_interrupt: When cancelled, interrupt the task if it has not ended
+                within ``cancel_timeout``.
+            cancel_timeout: Seconds a cancelled call waits for its task to end (5 by default).
+            policy: Whether a person approves the calls this task makes. ASK (the default)
+                holds each until someone does; AUTO lets them run, for scripts and tests.
+            state_requires: What the agent's state must hold. The agent checks it right
+                before running; if it does not hold, nothing runs.
+            on_lost: If the agent dies while the task runs: ``"FAIL"`` ends it lost,
+                ``"RESUME"`` lets a workflow go on, ``"RESTART"`` runs anything else again
+                from the start. By default a workflow resumes and anything else ends lost.
+            max_resumes: How often it may be sent again after that (3 by default).
+            inquire_after: Seconds of silence after which the agent is asked whether it is
+                still on it (30 by default). ``0`` never asks.
+            on_agent: The agent to run on: its id, or a fetched agent. By default any free
+                one. An action that uses its agent's state needs it; an implementation
+                already names its agent, and refuses it.
+            bind: The agents its dependencies use, by parameter name
+                (``{"camera": scope, "racks": [a, b]}``). The others are found for you.
+            **kwargs: The action's arguments, by name.
 
-        ``on_agent`` is the agent an action is to run on (its id, or a fetched agent) rather
-        than whichever agent of it is free. A stateful action needs one: assigned by
-        action alone the server refuses it, and this raises
-        :class:`~arkitekt_runtime.postmans.errors.StatefulNeedsAgent`. An
-        ``Implementation`` (and a function registered on this app, which resolves to
-        one) names its agent already, so ``on_agent`` with one is a ``ValueError``.
-
-        ``bind`` pins its dependencies to agents, by key: which thing a workflow handles
-        (``bind={"holder": slide, "racks": [a, b]}``). The others resolve themselves.
-        ``Bind(bench, slots={"left": "tray_a"})`` pins one whose slots the workflow names
-        otherwise.
+        Raises:
+            ErrorCallError: The action raised an error.
+            CriticalCallError: It ended badly, or somebody cancelled it.
+            AgentLost: Its agent died; whether it finished is unknown.
+            StatePreconditionFailed: ``state_requires`` did not hold; nothing ran.
+            StatefulNeedsAgent: The action needs ``on_agent``.
+            RootOnlyCallError: Called inside a task: use ``task.acall`` there.
         """
         self._refuse_in_task("acall")
         from arkitekt_runtime.invoke import _acall
@@ -303,7 +325,16 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         on_agent: "AgentTarget | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
     ) -> Any:  # noqa: ANN401 -- whatever the action returns
-        """Call an action as a root task, blocking for its result (``on_agent`` as in :meth:`acall`)."""
+        """Call an action and wait for its result::
+
+            rekuest.call(double, x=21)
+            rekuest.call(blur, image).to(Image)  # fetch a returned structure
+
+        Takes every option of :meth:`acall` as a keyword: ``on_agent``, ``bind``, ``policy``,
+        ``state_requires``, ``on_lost``, ``max_resumes``, ``ephemeral``, ``reference``,
+        ``cancel_timeout``, ``escalate_to_interrupt``, ``inquire_after``, ``capture``, ``hooks``.
+        Of a generator action it returns the last value; :meth:`iterate` gives every one.
+        """
         self._refuse_in_task("call")
         return unkoil(self.acall, target, *args, on_agent=on_agent, **kwargs)
 
@@ -418,7 +449,13 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         bind: "Bindings | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
     ) -> AsyncGenerator[Any, None]:
-        """Stream a generator action's yields, as a root task (``on_agent`` as in :meth:`acall`)."""
+        """Stream what a generator action yields, with the options of :meth:`acall`::
+
+            async for step in rekuest.aiterate(count, to=3):
+                print(step)
+
+        Leaving the stream before its end cancels the task.
+        """
         self._refuse_in_task("aiterate")
         from arkitekt_runtime.invoke import _aiterate
 
@@ -451,6 +488,12 @@ class RekuestCaller(Rekuest, RekuestCallerApi):
         on_agent: "AgentTarget | None" = None,
         **kwargs: Any,  # noqa: ANN401 -- ditto, by keyword
     ) -> Generator[Any, None, None]:
-        """Stream a generator action's yields, as a root task, blocking between them (``on_agent`` as in :meth:`acall`)."""
+        """Stream what a generator action yields, with the options of :meth:`acall`::
+
+            for step in rekuest.iterate(count, to=3):
+                print(step)
+
+        Leaving the loop before its end cancels the task.
+        """
         self._refuse_in_task("iterate")
         return unkoil_gen(self.aiterate, target, *args, on_agent=on_agent, **kwargs)

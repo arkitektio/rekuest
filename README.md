@@ -14,8 +14,8 @@ rekuest adds what running it *distributed* takes:
 - an **agent** that registers the declaration with a rekuest server over a websocket,
   is assigned tasks, and reports their progress, logs and results back;
 - the **caller** through which one app's actions call other apps' actions via the server;
-- **`Rekuest`**, the GraphQL client for the server: find actions and implementations,
-  call them, and watch their tasks.
+- **`Rekuest`**, the client for the server, which finds actions and implementations, and
+  **`RekuestCaller`**, which also calls them.
 
 You rarely import rekuest yourself. `run(app)` in [arkitekt](https://github.com/arkitektio/arkitekt)
 uses it, and the names an app is written with (`App`, `Task`, the `Annotated` markers,
@@ -61,15 +61,26 @@ with `from rekuest.arkitekt import rekuest_provider`.
 
 ## Calling actions
 
-From a script, name the rekuest client and call an action by its id (or pass an
-`Action`/`Implementation` you looked up). The call is a *root* task:
+From a script, connect a `RekuestCaller`, find the action and call it:
 
 ```python
 from arkitekt import connect
-from rekuest.client.client import Rekuest
+from rekuest.client.client import RekuestCaller
 
-with connect(Rekuest) as rekuest:
-    result = rekuest.call("<action-id>", x=21)
+with connect(RekuestCaller) as rekuest:
+    found = rekuest.search_actions(search="Double")
+    print(rekuest.call(found[0].value, x=21))  # 42
+```
+
+**[Calling actions](docs/calling.md)** walks through it: arguments, results, streaming,
+errors, and every call option with an example. The ones you are likely to need first:
+
+```python
+from arkitekt_runtime.types import TaskPolicy
+
+rekuest.call(snap, on_agent=scope)  # on this microscope, not any that is free
+rekuest.call(process_slides, policy=TaskPolicy.AUTO)  # nobody is there to approve its calls
+rekuest.call(count_cells, image, on_lost="RESTART")  # run it again if its agent dies
 ```
 
 The action is found at run time, so the call is untyped: a structure comes back as a
@@ -88,7 +99,8 @@ pass (`ref.to(Image, mikro)`). An argument can be an id, a `Ref` or the object i
 
 Only a **workflow** may call other actions. A call made inside one is a *child* of the
 task it runs in, so it goes through the task: resolve the target with the client, then
-call it on the task. A plain `@app.action` that calls raises `NotAWorkflowError`, and
+call it on the task. A workflow says with `dynamic_calls=True` that it calls actions it only
+finds at run time. A plain `@app.action` that calls raises `NotAWorkflowError`, and
 `rekuest.acall` inside a task raises `RootOnlyCallError`:
 
 ```python
@@ -98,7 +110,7 @@ from rekuest.client.client import Rekuest
 app = App("orchestrate", "0.1.0")
 
 
-@app.workflow
+@app.workflow(dynamic_calls=True)
 async def double_twice(x: int, action_id: str, task: Task, rekuest: Rekuest) -> int:
     """Double Twice"""
     action = await rekuest.aresolve(action_id)
@@ -140,12 +152,13 @@ See [Workflows](docs/workflows.md).
 | `rekuest.arkitekt` | The agent provider (`rekuest_provider`) |
 | `rekuest.structures` | The `@rekuest/*` structures |
 | `rekuest.agents` | The agent, its websocket transport and caller |
-| `rekuest.client` | `Rekuest`, the GraphQL client, and its postman |
+| `rekuest.client` | `Rekuest`, the GraphQL client, and `RekuestCaller`, which also calls |
 | `rekuest.api.schema` | The generated GraphQL operations and types |
 | `rekuest.protocol` | The wire protocol the agent speaks with the server |
 
 ## Guides
 
+- [Calling actions](docs/calling.md) — your first call, and every call option with an example
 - [Workflows](docs/workflows.md) — calling other actions, and what happens when an agent dies
 - [Agent dependencies](docs/agent-dependencies.md) — declare the actions and states an app depends on
 - [Disconnect policy](docs/disconnect-policy.md) — what happens to in-flight work when the agent loses its connection
