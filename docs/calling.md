@@ -13,6 +13,8 @@ There are three ways to call, depending on where your code runs:
 
 Each blocking method has an async twin: `call` / `acall`, `iterate` / `aiterate`.
 
+To see it all in use, run one of the [example labs](../examples/README.md).
+
 ## Your first call
 
 Say an app is running that offers this action:
@@ -56,7 +58,7 @@ rekuest.call(implementation, x=21)  # one agent's implementation of an action
 rekuest.call(double, x=21)  # a function registered on the app you are connected as
 ```
 
-Name an **action** and the server picks a free agent that offers it. Name an
+Name an **action** and the server picks an online agent that offers it. Name an
 **implementation** and it runs on that implementation's agent.
 
 ## Passing arguments
@@ -199,8 +201,8 @@ All are optional keywords, and most calls need none.
 
 | Option | Default | What it does |
 |---|---|---|
-| [`on_agent`](#choosing-the-agent-on_agent) | any free agent | The agent to run on: its id, or a fetched agent. |
-| [`bind`](#choosing-what-a-workflow-uses-bind) ¹ | resolved for you | The agents a workflow's dependencies use. |
+| [`on_agent`](#choosing-the-agent-on_agent) | any online agent | The agent to run on: its id, or a fetched agent. |
+| [`bind`](#choosing-what-a-workflow-uses-bind) ¹ | resolved, if `auto_resolvable` | The agents a workflow's dependencies use. |
 | [`policy`](#running-unattended-policy) ¹ | `ASK` | Whether a person approves the calls the task makes. |
 | [`prompt`](#saying-why-prompt) ² | none | What that person is told about why. |
 | [`state_requires`](#checking-the-agents-state-first-state_requires) | nothing | What the agent's state must hold, or nothing runs. |
@@ -219,7 +221,7 @@ All are optional keywords, and most calls need none.
 
 ### Choosing the agent: `on_agent`
 
-A microscope action has to run on *your* microscope, not on any that is free:
+A microscope action has to run on *your* microscope, not on any that is online:
 
 ```python
 scope = rekuest.get_agent_by_identifiers(app="microscope")
@@ -232,8 +234,9 @@ without. An implementation already names its agent, so giving both is a `ValueEr
 
 ### Choosing what a workflow uses: `bind`
 
-By default the server finds an agent for each dependency of a workflow. `bind` pins them, by
-the name of the workflow's parameter. What you leave out is still resolved for you:
+The server finds the agents for a dependency declared `auto_resolvable=True`. For any other
+that is not optional you have to say which, with `bind`, by the name of the workflow's
+parameter. You can pin an `auto_resolvable` one the same way:
 
 ```python
 rekuest.call(image_slide, bind={"microscope": scope})

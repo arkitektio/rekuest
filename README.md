@@ -78,8 +78,8 @@ errors, and every call option with an example. The ones you are likely to need f
 ```python
 from arkitekt_runtime.types import TaskPolicy
 
-rekuest.call(snap, on_agent=scope)  # on this microscope, not any that is free
-rekuest.call(process_slides, policy=TaskPolicy.AUTO)  # nobody is there to approve its calls
+rekuest.call(snap, on_agent=scope)  # on this microscope, not any that is online
+rekuest.call(process_slides, policy=TaskPolicy.AUTO)  # approve nothing by hand
 rekuest.call(count_cells, image, on_lost="RESTART")  # run it again if its agent dies
 ```
 
@@ -159,6 +159,7 @@ See [Workflows](docs/workflows.md).
 ## Guides
 
 - [Calling actions](docs/calling.md) — your first call, and every call option with an example
+- [Examples](examples/README.md) — two small simulated labs to run, and why they are built that way
 - [Workflows](docs/workflows.md) — calling other actions, and what happens when an agent dies
 - [Agent dependencies](docs/agent-dependencies.md) — declare the actions and states an app depends on
 - [Disconnect policy](docs/disconnect-policy.md) — what happens to in-flight work when the agent loses its connection

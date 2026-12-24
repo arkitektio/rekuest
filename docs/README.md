@@ -5,6 +5,8 @@ alone.
 
 - [Calling actions](./calling.md) — start here: your first call, passing arguments, using
   results, and every call option with an example.
+- [Examples](../examples/README.md) — two small simulated labs to run, a well screen and an
+  OD normalisation, and why they are built the way they are.
 - [Workflows](./workflows.md) — only a workflow calls other actions; it is resumed when
   its agent dies, a plain task ends LOST, and `effects=` informs whoever decides.
 - [Agent dependencies](./agent-dependencies.md) — declare the actions and states
