@@ -104,6 +104,11 @@ robot was taught the way to it. Whoever starts the workflow picks these, in the 
 `bind`. `auto_resolvable=True`, or a `min` or `max` above one, is refused for them when the
 workflow is registered.
 
+A workflow with a `Route` does not start before the robot was taught the way: that is part of
+setting it up. The form says which one is missing and offers to teach it. If you pick yourself
+as the robot there is nothing to teach, you carry the thing. Mark a way the workflow may not need
+with `Route(..., optional=True)`: then it starts anyway, and only that move waits for the teaching.
+
 A schedule or a trigger starts runs when nobody is there to ask. So you pick the agents once, when
 you create it, together with the agent that runs the workflow.
 
