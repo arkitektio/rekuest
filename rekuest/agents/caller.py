@@ -3,10 +3,10 @@
 When actor code calls another action or a dependency *from inside a running task*,
 the call should travel over the agent's own WebSocket as an ``AssignRequest`` instead of
 going out through the GraphQL postman. ``AgentPostman`` is the object that makes that work:
-it satisfies the :class:`~rekuest.postmans.types.Postman` protocol (``aassign`` →
+it satisfies the :class:`~arkitekt_runtime.postmans.types.Postman` protocol (``aassign`` →
 ``AsyncGenerator`` of task events), so every existing call path in
-:mod:`rekuest.invoke` (``_acall`` / ``_aiterate``) and :mod:`rekuest.calls`
-(``acall_dependency``) routes through it unchanged: a :class:`~rekuest.task.Task` reads it
+:mod:`arkitekt_runtime.invoke` (``_acall`` / ``_aiterate``) and :mod:`arkitekt_runtime.calls`
+(``acall_dependency``) routes through it unchanged: a :class:`~arkitekt_runtime.task.Task` reads it
 off the agent running it, and the dependency proxies pass it as ``postman=``. Nothing picks
 it out of the ambient context.
 
@@ -20,7 +20,7 @@ The translation is:
 - inbound: the backend answers with an ``AssignResponse`` (carrying the durable task id) and
   then streams ``ExecutionEvent`` mirrors for that task. Each surfaced mirror is adapted into a
   :class:`CallerTaskEvent` that exposes exactly the ``.kind`` / ``.returns`` / ``.message``
-  attributes ``rekuest.calls._astream_raw`` reads.
+  attributes ``arkitekt_runtime.calls._astream_raw`` reads.
 
 The agent's message loop (``BaseAgent.process``) forwards ``AssignResponse`` /
 ``ControlResponse`` / ``ExecutionEvent`` here via the ``handle_*`` methods.
@@ -51,16 +51,18 @@ from arkitekt_spec.declare.errors import NonDeterministicWorkflow
 from arkitekt_spec.declare.task import AssignPrompt, HookInput, StateRequirement
 from rath.scalars import ID
 
-from rekuest.scalars import ActionHash
-
 logger = logging.getLogger(__name__)
+
+
+class _QuestionLost(AssignException):
+    """The connection dropped before a question's answer came."""
 
 
 @dataclass
 class CallerTaskEvent:
     """A minimal ``TaskEvent`` look-alike.
 
-    ``rekuest.calls._astream_raw`` only ever reads ``.kind`` (compared against
+    ``arkitekt_runtime.calls._astream_raw`` only ever reads ``.kind`` (compared against
     :class:`TaskEventKind`), ``.returns`` and ``.message`` — so this three-field adapter is
     enough to drive the existing call machinery without constructing a full (frozen,
     field-heavy) GraphQL ``TaskEvent``.
@@ -79,7 +81,7 @@ class CallerTaskEvent:
 #: Mirror message types that end a delegated task's stream. Every other mirror
 #: (Bound/Queued/Started/Progress/Log/Delegate/…ing/…ed) is consumed for
 #: bookkeeping only — ``_astream_raw`` would ignore it anyway. Defined alongside the
-#: reports it mirrors in :mod:`rekuest.messages`.
+#: reports it mirrors in :mod:`arkitekt_runtime.messages`.
 _TERMINAL_TYPES = messages.TERMINAL_EVENT_MIRRORS
 
 
@@ -168,7 +170,7 @@ class AgentPostman:
 
     A single instance is shared by every actor on the agent; all per-call state is keyed by
     request id / task id, so concurrent calls never collide. It depends only on a
-    :class:`~rekuest.agents.transport.types.MessageSink` — somewhere to put a
+    :class:`~arkitekt_runtime.agents.transport.types.MessageSink` — somewhere to put a
     message — rather than on the agent, so it cannot reach past the socket it was given.
     """
 
@@ -196,8 +198,8 @@ class AgentPostman:
         # Max seconds to await a CANCELLED/INTERRUPTED confirmation when an assign
         # stream is cancelled. Bounds cancellation so it can never hang.
         self.cancel_timeout = cancel_timeout
-        # request id -> future resolved with the AssignResponse
-        self._pending_responses: dict[str, asyncio.Future[messages.AssignResponse]] = {}
+        # request id -> future resolved with its answer (an AssignResponse, or a question's)
+        self._pending_responses: dict[str, asyncio.Future[Any]] = {}
         # durable task id -> queue of ExecutionEvent mirrors
         self._task_queues: dict[str, asyncio.Queue[Any]] = {}
         # task id -> mirrors that arrived before the AssignResponse was processed
@@ -233,11 +235,7 @@ class AgentPostman:
         parent: ID | None = None,
         dependency: str | None = None,
         method: str | None = None,
-        action_hash: ActionHash | None = None,
         agent: ID | None = None,
-        interface: str | None = None,
-        resolution: ID | None = None,
-        step: bool | None = None,
         escalate_to_interrupt: bool = False,
         cancel_timeout: float | None = None,
         call_key: str | None = None,
@@ -251,7 +249,7 @@ class AgentPostman:
     ) -> AsyncGenerator[CallerTaskEvent, None]:
         """Originate a task over the agent socket and stream its events.
 
-        See :meth:`rekuest.postmans.types.Postman.aassign`. Unlike the GraphQL
+        See :meth:`arkitekt_runtime.postmans.types.Postman.aassign`. Unlike the GraphQL
         mutation, the socket carries the whole task tree, so ``parent`` / ``dependency``
         / ``method`` are sent as given — that is the reason actor-internal calls route
         here at all.
@@ -269,10 +267,9 @@ class AgentPostman:
         (:class:`~arkitekt_runtime.messages.OnLost`). Left out, a workflow resumes from
         what it recorded and anything else ends lost; ``FAIL`` opts a workflow out of that.
 
-        ``agent`` goes with ``interface`` (that agent's implementation of it) or with
-        ``action`` / ``action_hash`` (this action, on that agent). The second is part of
-        the call key derived for it: the same action with the same args on two agents is
-        two different children, which a resuming workflow must not find swapped.
+        ``agent`` goes with ``action``: this action, on that agent. It is part of the call
+        key derived for it: the same action with the same args on two agents is two
+        different children, which a resuming workflow must not find swapped.
         """
         if parent is not None:
             # Keyed in the order the calls were made (``ticket``: its place, taken before its
@@ -283,12 +280,10 @@ class AgentPostman:
                 if call_key is None:
                     target = (
                         action
-                        or action_hash
                         or implementation
-                        or (f"{dependency}.{method}" if dependency else interface)
-                        or "call"
+                        or (f"{dependency}.{method}" if dependency else "call")
                     )
-                    if agent is not None and (action or action_hash):
+                    if agent is not None and action:
                         target = f"{target}@{agent}"
                     call_key = self._derive_call_key(str(parent), target, args)
             finally:
@@ -309,18 +304,14 @@ class AgentPostman:
             call_key=call_key,
             args=dict(args or {}),
             action=action,
-            action_hash=action_hash,
             implementation=implementation,
             agent=agent,
-            interface=interface,
             parent=parent,
             dependency=dependency,
             method=method,
-            resolution=resolution,
             hooks=[h.model_dump(by_alias=True) for h in (hooks or [])],
             capture=capture,
             ephemeral=ephemeral or None,
-            step=step,
             prompt=prompt,
             state_requires=list(state_requires or ()),
             on_lost=on_lost,
@@ -330,7 +321,6 @@ class AgentPostman:
         )
         async for event in self._astream(
             request,
-            request_reference,
             escalate_to_interrupt,
             cancel_timeout,
             self.inquire_after if inquire_after is None else inquire_after,
@@ -342,9 +332,9 @@ class AgentPostman:
 
         A question (a state's revision, an inquiry) has no position: it is not kept, and
         neither is its answer. One lost with the connection never arrives, and whoever
-        asked would wait for ever. It fails here; asking again is the asker's to decide.
+        asked would wait for ever. It fails here; a guard's is asked again.
         """
-        lost = AssignException("The connection dropped before the backend answered.")
+        lost = _QuestionLost("The connection dropped before the backend answered.")
         for request_id in list(self._questions):
             future = self._pending_responses.get(request_id)
             if future is not None and not future.done():
@@ -473,7 +463,6 @@ class AgentPostman:
     async def _astream(
         self,
         request: messages.AssignRequest,
-        reference: str,
         escalate_to_interrupt: bool,
         cancel_timeout: float | None,
         inquire_after: float = 0.0,
@@ -495,6 +484,7 @@ class AgentPostman:
         try:
             await self.sink.asend(request)
             response = await response_future
+            task = response.task
 
             if response.error:
                 if response.error.startswith("Nondeterministic workflow"):
@@ -502,13 +492,13 @@ class AgentPostman:
                 if response.error.startswith(STATEFUL_NEEDS_AGENT):
                     raise StatefulNeedsAgent(response.error)
                 raise AssignException(response.error)
-            task = response.task
             if not task:
                 raise AssignException(
                     "The backend acked the request without an id and without an error."
                 )
 
-            queue = self._register_task(reference, task)
+            queue = self._ensure_queue(task)
+            self._forget_request(request.id)
 
             # A child found again (created=False) gets its events so far replayed, and live
             # ones may overlap with them: the same event arrives a second time.
@@ -562,14 +552,23 @@ class AgentPostman:
                 await self._send_control(messages.CancelRequest(task=task), task)
             raise
         finally:
-            self._pending_responses.pop(request.id, None)
+            self._forget_request(request.id)
             if task is not None:
                 self._task_queues.pop(task, None)
                 self._orphan_by_task.pop(task, None)
 
-    def _register_task(self, reference: str, task: str) -> asyncio.Queue[Any]:
-        """The queue of the task a response named, with any event that came before it."""
-        return self._ensure_queue(task)
+    def _names_a_task(self) -> bool:
+        """Whether an answer still to come may name a task (a question's names none)."""
+        return any(
+            request not in self._questions for request in self._pending_responses
+        )
+
+    def _forget_request(self, request: str) -> None:
+        """A request was answered or given up. With none left whose answer may name a task,
+        the events kept for one belong to nobody."""
+        self._pending_responses.pop(request, None)
+        if not self._names_a_task():
+            self._orphan_by_task.clear()
 
     def _ensure_queue(self, task: str) -> asyncio.Queue[Any]:
         """Return ``task``'s event queue, creating it and draining any orphaned mirrors.
@@ -652,7 +651,7 @@ class AgentPostman:
 
     # ------------------------------------------------------------------- inbound
 
-    def handle_response(self, message: messages.AssignResponse) -> None:
+    def handle_assign_response(self, message: messages.AssignResponse) -> None:
         """Resolve the waiting ``aassign`` with the backend's response."""
         task = message.task
         future = self._pending_responses.get(message.request)
@@ -680,27 +679,15 @@ class AgentPostman:
         self._cancelling.add(cancelling)
         cancelling.add_done_callback(self._cancelling.discard)
 
-    def handle_assign_response(self, message: messages.AssignResponse) -> None:
-        """Resolve the waiting ``aassign`` with its ``AssignResponse``."""
-        self.handle_response(message)
+    async def _aask(
+        self, request: messages.StateRevisionRequest | messages.InquireRequest
+    ) -> Any:  # noqa: ANN401 -- the response of that request
+        """Send a question and wait for its answer.
 
-    async def astate_revision(
-        self,
-        *,
-        parent: str,
-        dependency: str,
-        state: str,
-        since: dict[str, Any] | None = None,
-        paths: Sequence[str] = (),
-    ) -> messages.StateRevisionResponse:
-        """Ask the server about a state a workflow's guard watches (see ``task.guard``)."""
-        request = messages.StateRevisionRequest(
-            parent=parent,
-            dependency=dependency,
-            state=state,
-            since=since,
-            paths=list(paths),
-        )
+        Raises:
+            AssignException: The backend answered with an error, or the connection dropped
+                before it answered.
+        """
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending_responses[request.id] = future
         self._questions.add(request.id)
@@ -713,6 +700,33 @@ class AgentPostman:
         if response.error:
             raise AssignException(response.error)
         return response
+
+    async def astate_revision(
+        self,
+        *,
+        parent: str,
+        dependency: str,
+        state: str,
+        since: dict[str, Any] | None = None,
+        paths: Sequence[str] = (),
+    ) -> messages.StateRevisionResponse:
+        """Ask the server about a state a workflow's guard watches (see ``task.guard``).
+
+        A read, so one lost with its connection is asked again: a dropped connection is no
+        reason to fail the workflow."""
+        while True:
+            try:
+                return await self._aask(
+                    messages.StateRevisionRequest(
+                        parent=parent,
+                        dependency=dependency,
+                        state=state,
+                        since=since,
+                        paths=list(paths),
+                    )
+                )
+            except _QuestionLost:
+                logger.info("Asking about state %s again after a reconnect", state)
 
     async def acollect(self, *, parent: str, drawers: Sequence[str]) -> None:
         """Say that the run of ``parent`` is done with these drawers (``task.collect``).
@@ -744,30 +758,12 @@ class AgentPostman:
         ends the task as lost: the call waiting on it then ends with that. How long to wait
         before asking, and what to do with the answer, is the caller's.
         """
-        request = messages.InquireRequest(task=task)
-        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._pending_responses[request.id] = future
-        self._questions.add(request.id)
-        try:
-            await self.sink.asend(request)
-            response = await future
-        finally:
-            self._pending_responses.pop(request.id, None)
-            self._questions.discard(request.id)
-        if response.error:
-            raise AssignException(response.error)
-        return response
+        return await self._aask(messages.InquireRequest(task=task))
 
-    def handle_inquire_response(self, message: messages.InquireResponse) -> None:
-        """Resolve the waiting ``ainquire``."""
-        future = self._pending_responses.get(message.request)
-        if future is not None and not future.done():
-            future.set_result(message)
-
-    def handle_state_revision_response(
-        self, message: messages.StateRevisionResponse
+    def handle_answer(
+        self, message: messages.InquireResponse | messages.StateRevisionResponse
     ) -> None:
-        """Resolve the waiting ``astate_revision``."""
+        """Resolve the question (``ainquire``, ``astate_revision``) this answers."""
         future = self._pending_responses.get(message.request)
         if future is not None and not future.done():
             future.set_result(message)
@@ -777,7 +773,7 @@ class AgentPostman:
         queue = self._task_queues.get(message.task)
         if queue is not None:
             queue.put_nowait(message)
-        elif self._pending_responses:
+        elif self._names_a_task():
             # An event can come before the answer that names its task: kept for a call
             # still waiting for one. With none waiting it belongs to nobody (a call of a
             # process before this one) and is dropped.

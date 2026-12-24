@@ -59,6 +59,12 @@ class Callable(ContextBound, KoiledModel):
             )
         return client
 
+    def _warn_if_generator(self) -> None:
+        if self.get_action_kind() == ActionKind.GENERATOR:
+            logger.warning(
+                "This action is a generator: a call runs it to its end and returns the last value. Use iterate for every one."
+            )
+
     def iterate(
         self,
         *args: typing.Any,
@@ -78,10 +84,7 @@ class Callable(ContextBound, KoiledModel):
         **kwargs: typing.Any,
     ) -> typing.Any:  # noqa: ANN401 -- whatever the action returns
         """Call this action, through the client it was fetched with."""
-        if self.get_action_kind() == ActionKind.GENERATOR:
-            logger.warning(
-                "Action kind is Generator, but call is being used. This will exhaust the generator and return the last value. Consider using iterate instead."
-            )
+        self._warn_if_generator()
         return self._client("call").call(self, *args, on_agent=on_agent, **kwargs)
 
     def aiterate(
@@ -105,9 +108,7 @@ class Callable(ContextBound, KoiledModel):
         **kwargs: typing.Any,
     ) -> typing.Any:  # noqa: ANN401 -- whatever the action returns
         """Call this action, through the client it was fetched with."""
-        assert self.get_action_kind() == ActionKind.FUNCTION, (
-            "Action kind must be FUNCTION to use acall."
-        )
+        self._warn_if_generator()
         return await self._client("acall").acall(
             self, *args, on_agent=on_agent, **kwargs
         )

@@ -44,6 +44,7 @@ def caller_postman(rekuest: Alias, tokens: TokenLoader) -> SessionPostman:
         session=CallerSession(
             rekuest.to_ws_path("session"),
             tokens.aget_token,
+            token_refresher=tokens.arefresh_token,
             ssl_context=rekuest.ssl_context(),
             proxy=rekuest.proxy,
             client_info={"app": "rekuest-python"},

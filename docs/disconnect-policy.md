@@ -15,38 +15,38 @@ So rekuest splits the decision in two:
 | Layer | Question | Where |
 | --- | --- | --- |
 | `ConnectionPolicy` | How hard should this **agent** fight to keep its link? | on the agent |
-| `DisconnectPolicy` | What happens to **this action's** work while the link is down? | on `@app.register` |
+| `DisconnectPolicy` | What happens to **this action's** work while the link is down? | on `@app.action` |
 
 ## Per-action: `DisconnectPolicy`
 
 The default is to keep running, so nothing that works today changes.
 
 ```python
-from arkitekt import AppRegistry, CancelOnDisconnect
+from arkitekt import App, CancelOnDisconnect
 
-app = AppRegistry()
+app = App("stage", "0.1.0")
 
 
-@app.register
+@app.action
 def train_model(epochs: int) -> Model:
     """Rides out a disconnect. This is the default."""
     ...
 
 
-@app.register(policy=CancelOnDisconnect())
+@app.action(policy=CancelOnDisconnect())
 def move_stage(direction: str) -> None:
     """Stops the moment control is lost."""
     ...
 
 
-@app.register(policy=CancelOnDisconnect(grace=2.0))
+@app.action(policy=CancelOnDisconnect(grace=2.0))
 def scan_tile(x: int, y: int) -> Image:
     """Tolerates a two-second blip, then stops."""
     ...
 ```
 
 One `policy` argument rather than a pair of flags, so future dimensions can be
-added without growing `app.register`'s already long signature.
+added without growing `app.action`'s already long signature.
 
 When the link goes down, the agent starts a per-action countdown. If it comes back
 inside the grace period, nothing happens. If it does not, the work is cancelled and

@@ -19,7 +19,7 @@ means something against a Rekuest server over its websocket:
   position and acknowledged (``COMMAND_ACK``), so the server can send it again after a
   dropped connection without it being run twice;
 * calls to other actions, routed through the server (:class:`~rekuest.agents.caller.AgentPostman`),
-  each child call taking its parent's next task step as its ``reference``;
+  each child call taking its parent's next task step (``parent_step``);
 * rath's task scope, so rath-based service clients attribute requests to the running task;
 * what follows a registration (``after_registration``): rekuest's provider uploads the
   assets the app registered there, once the server knows the bloks that name them.
@@ -31,7 +31,7 @@ import json
 import logging
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Annotated, Any, ClassVar, cast
 
 from arkitekt_runtime import messages
@@ -43,12 +43,11 @@ from arkitekt_runtime.trace import trace_scope
 from arkitekt_spec.base import current_spec_version
 from arkitekt_spec.declare.agents.errors import AgentException
 from arkitekt_spec.declare.agents.types import AppContext
-from pydantic import Field, PrivateAttr, TypeAdapter
+from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter
 from rath.task import task_scope
 
 from rekuest.agents.backend import SocketAgentBackend
 from rekuest.agents.caller import AgentPostman
-from rekuest.agents.control import SocketControlPlane
 from rekuest.agents.persisted_state import (
     PersistedStates,
     StoredState,
@@ -68,24 +67,27 @@ _FRAME: TypeAdapter[messages.FromAgentMessage] = TypeAdapter(
 #: A retained frame's key: its session and position.
 RetainedKey = tuple[str, int]
 
-#: The commands that are about a task this agent runs, by their ``type``.
-_TASK_COMMANDS = frozenset(
-    {"ASSIGN", "CANCEL", "INTERRUPT", "PAUSE", "RESUME", "DECIDE", "BLOK_REFUSED"}
+#: The commands that are about a task this agent runs.
+_TASK_COMMANDS = (
+    messages.Assign,
+    messages.Cancel,
+    messages.Interrupt,
+    messages.Pause,
+    messages.Resume,
+    messages.Decide,
+    messages.BlokRefused,
 )
 
+
+def _kinds(types: Iterable[type[BaseModel]]) -> frozenset[str]:
+    """The ``type`` each message has on the wire."""
+    return frozenset(cls.model_fields["type"].default.value for cls in types)
+
+
+_TASK_COMMAND_KINDS = _kinds(_TASK_COMMANDS)
+
 #: The events of a delegated task its call cannot do without: a result, and any end.
-_NEEDED_EVENTS = frozenset(
-    {
-        "YIELD_EVENT",
-        "COMPLETED_EVENT",
-        "FAILED_EVENT",
-        "CRITICAL_EVENT",
-        "LOST_EVENT",
-        "DENIED_EVENT",
-        "CANCELLED_EVENT",
-        "INTERRUPTED_EVENT",
-    }
-)
+_NEEDED_EVENTS = _kinds((messages.YieldEvent, *messages.TERMINAL_EVENT_MIRRORS))
 
 #: How long handled commands wait to be acknowledged together.
 COMMAND_ACK_DELAY = 0.05
@@ -143,7 +145,6 @@ class RekuestAgent(BaseAgent):
     """Tells the transport to send nothing between ``Register`` and ``Init``: after
     ``Init`` the agent first re-sends what the server may be missing."""
 
-    _control_plane: "SocketControlPlane | None" = PrivateAttr(default=None)
     _retained: dict[RetainedKey, messages.FromAgentMessage] = PrivateAttr(
         default_factory=dict
     )
@@ -179,18 +180,11 @@ class RekuestAgent(BaseAgent):
     _skipped: set[tuple[str, int]] = PrivateAttr(default_factory=set)
     """The gaps already declared gone, by session and first position: said once."""
 
-    @property
-    def control_plane(self) -> "SocketControlPlane":
-        """Init bookkeeping over this agent's socket (lazily built)."""
-        if self._control_plane is None:
-            self._control_plane = SocketControlPlane(self.transport)
-        return self._control_plane
-
     def model_post_init(self, __context: Any) -> None:  # noqa: ANN401
         """Register over the socket and call through it, unless the caller wired its own."""
         super().model_post_init(__context)
         if isinstance(self.backend, LocalAgentBackend):
-            self.backend = SocketAgentBackend(control_plane=self.control_plane)
+            self.backend = SocketAgentBackend()
         if self._caller_postman is None:
             self.use_caller(
                 AgentPostman(_OrderedSink(self), child_step=self.areserve_call_step)
@@ -481,10 +475,10 @@ class RekuestAgent(BaseAgent):
         )
         await self._apump()
 
-    def _retained_terminal_reports(self, task: str) -> list[messages.FromAgentMessage]:
+    def _retained_terminal_reports(self, task: str) -> list[RetainedKey]:
         return [
-            message
-            for message in self.retained
+            key
+            for key, message in self._retained.items()
             if isinstance(message, messages.TERMINAL_REPORTS) and message.task == task
         ]
 
@@ -500,8 +494,11 @@ class RekuestAgent(BaseAgent):
         logger.warning(
             f"Duplicate Assign for finished task {task}; re-sending its report"
         )
-        for report in reports:
-            await self.transport.asend(report)
+        for key in reports:
+            # One still waiting for room in the window goes out in its turn.
+            report = self._retained.get(key)
+            if report is not None and key in self._sent:
+                await self.transport.asend(self._within_limits(key, report))
         return True
 
     # ------------------------------------------------------- persisted states
@@ -557,7 +554,14 @@ class RekuestAgent(BaseAgent):
                     interface,
                 )
                 continue
-            self._previous_states[interface] = json.loads(state.value)
+            try:
+                self._previous_states[interface] = json.loads(state.value)
+            except ValueError:
+                logger.error(
+                    "The persisted state %s cannot be read; starting without it",
+                    interface,
+                    exc_info=True,
+                )
 
         self._state_flush_stop = asyncio.Event()
         self._state_flushers = [
@@ -699,16 +703,7 @@ class RekuestAgent(BaseAgent):
             kind,
             exc_info=error,
         )
-        ours = (
-            messages.Assign,
-            messages.Cancel,
-            messages.Interrupt,
-            messages.Pause,
-            messages.Resume,
-            messages.Decide,
-            messages.BlokRefused,
-        )
-        if isinstance(command, ours):
+        if isinstance(command, _TASK_COMMANDS):
             await self._aend_task(
                 command.task,
                 f"The agent could not handle {kind}: {type(error).__name__}: {error}",
@@ -723,7 +718,7 @@ class RekuestAgent(BaseAgent):
 
     async def _aprocess_unreadable(self, command: UnreadableCommand) -> None:
         """A command that could not be parsed: nobody is left waiting for what it said."""
-        if command.kind in _TASK_COMMANDS and command.task is not None:
+        if command.kind in _TASK_COMMAND_KINDS and command.task is not None:
             if self._provider_ready:
                 await self._aend_unreadable(command.kind, command.task, command.error)
             else:
@@ -795,15 +790,12 @@ class RekuestAgent(BaseAgent):
             await self._aprocess_nack(message.journal_session, message.expected)
         elif isinstance(message, UnreadableCommand):
             await self._aprocess_unreadable(message)
-        elif isinstance(message, messages.InquireResponse):
-            postman = self.caller_postman
-            if isinstance(postman, AgentPostman):
-                postman.handle_inquire_response(message)
         elif isinstance(
             message,
             (
                 messages.AssignResponse,
                 messages.StateRevisionResponse,
+                messages.InquireResponse,
                 messages.ExecutionEvent,
             ),
         ):
@@ -817,7 +809,7 @@ class RekuestAgent(BaseAgent):
 
     def _process_caller_message(
         self,
-        message: "messages.AssignResponse | messages.StateRevisionResponse | messages.ExecutionEvent",
+        message: "messages.AssignResponse | messages.StateRevisionResponse | messages.InquireResponse | messages.ExecutionEvent",
     ) -> None:
         """Route an answer to work this agent delegated to the caller postman.
 
@@ -826,16 +818,22 @@ class RekuestAgent(BaseAgent):
         ``ControlResponse`` is not routed: cancel/interrupt requests are fire-and-forget
         and their outcome is observed through the task's own event mirrors.
         """
+        postman = self.caller_postman
+        if not isinstance(postman, AgentPostman):
+            return
         if isinstance(message, messages.AssignResponse):
-            self.caller_postman.handle_assign_response(message)
-        elif isinstance(message, messages.StateRevisionResponse):
-            self.caller_postman.handle_state_revision_response(message)
+            postman.handle_assign_response(message)
+        elif isinstance(
+            message, (messages.StateRevisionResponse, messages.InquireResponse)
+        ):
+            postman.handle_answer(message)
         else:
-            self.caller_postman.handle_execution_event(message)
+            postman.handle_execution_event(message)
 
     def _record_init(self, message: messages.Init) -> None:
         """The server-assigned agent id, recorded before anyone waiting on ``Init`` resumes."""
-        self.control_plane.handle_init(message)
+        if isinstance(self.backend, SocketAgentBackend):
+            self.backend.agent_id = message.agent
 
     async def _aafter_init(self, message: messages.Init) -> None:
         """Every connection's ``Init`` is also the signal a drop was recovered.

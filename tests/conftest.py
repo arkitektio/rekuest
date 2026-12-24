@@ -30,7 +30,6 @@ from rekuest.agents.agent import RekuestAgent
 from rekuest.agents.retention import default_journal_path
 from rekuest.agents.transport.websocket import WebsocketAgentTransport
 from rekuest.client.client import Rekuest, RekuestCaller, RekuestRath
-from rekuest.client.postman import GraphQLPostman
 from rekuest.client.session import CallerSession
 from rekuest.client.session_postman import SessionPostman
 
@@ -170,10 +169,17 @@ def mock_agent() -> RekuestAgent:
 @pytest.fixture()
 def mock_rekuest(mock_agent: RekuestAgent) -> Rekuest:
     """A client of the same registry as ``mock_agent``, knowing nothing of the agent."""
+
+    async def token_loader() -> str:
+        """Mock token loader function."""
+        return "mock_token"
+
     rath = RekuestRath(link=DirectSucceedingLink())
     return RekuestCaller(
         rath=rath,
-        postman=GraphQLPostman(rath=rath),
+        postman=SessionPostman(
+            session=CallerSession("ws://localhost:8000/session", token_loader)
+        ),
     )
 
 

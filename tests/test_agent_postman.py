@@ -573,7 +573,7 @@ async def test_a_caller_asks_about_a_task_it_assigned() -> None:
         lambda: [m for m in sink.sent if isinstance(m, messages.InquireRequest)]
     )
     (request,) = [m for m in sink.sent if isinstance(m, messages.InquireRequest)]
-    pm.handle_inquire_response(
+    pm.handle_answer(
         messages.InquireResponse(
             request=request.id,
             task="t1",
@@ -619,7 +619,7 @@ async def test_a_silent_child_is_asked_about_and_the_call_goes_on_waiting() -> N
 
     await _until(asked, timeout=2.0)
     assert asked()[0].task == "t1"
-    pm.handle_inquire_response(
+    pm.handle_answer(
         messages.InquireResponse(
             request=asked()[0].id,
             task="t1",
@@ -708,7 +708,11 @@ async def test_a_resumed_workflow_makes_an_object_again_that_died_with_its_agent
 
     async def call(method: str, **args: object) -> object:
         stream = _astream_raw(
-            postman, args=args, parent="7", dependency="scope", method=method
+            postman,  # type: ignore[arg-type]
+            args=args,
+            parent="7",
+            dependency="scope",
+            method=method,
         )
         return [returns async for returns in stream][0]["return0"]
 
@@ -789,3 +793,23 @@ async def test_identical_calls_are_keyed_in_the_order_they_were_made() -> None:
     for task in (late, early):
         task.cancel()
     await asyncio.gather(late, early, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_a_guards_question_lost_with_the_connection_is_asked_again() -> None:
+    """A guard only reads: a dropped connection is no reason to fail its workflow."""
+    sink = MemoryAgentTransport()
+    pm = AgentPostman(sink)
+
+    def asked() -> list[messages.StateRevisionRequest]:
+        return [m for m in sink.sent if isinstance(m, messages.StateRevisionRequest)]
+
+    asking = asyncio.create_task(
+        pm.astate_revision(parent="p", dependency="bench", state="plate")
+    )
+    await _until(lambda: len(asked()) == 1)
+    pm.fail_questions()
+    await _until(lambda: len(asked()) == 2)
+    answer = messages.StateRevisionResponse(request=asked()[1].id)
+    pm.handle_answer(answer)
+    assert await asyncio.wait_for(asking, timeout=1.0) == answer

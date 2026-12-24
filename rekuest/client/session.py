@@ -72,7 +72,12 @@ class Refused:
     error: str
 
 
-TopicEvent = Resync | Data | Refused
+@dataclass
+class Closed:
+    """The session was closed: nothing more comes."""
+
+
+TopicEvent = Resync | Data | Refused | Closed
 
 
 def _seen_key(topic: str, item: object) -> str | None:
@@ -119,6 +124,8 @@ class CallerSession:
         ssl_context: For ``wss``.
         proxy: An HTTP forward proxy to tunnel the socket through (None: direct).
         client_info: What the server records of this client (app, version, ...).
+        token_refresher: Renews the token after the server refused the one given to it (close
+            4401); without it the loader is asked again.
         max_backoff: How long, in seconds, the session may stay unopened before the calls
             waiting on it (and new ones) fail with :class:`SessionUnavailable`. It keeps
             reconnecting either way. ``None`` waits for it forever.
@@ -132,11 +139,13 @@ class CallerSession:
         ssl_context: ssl.SSLContext | None = None,
         proxy: str | None = None,
         client_info: dict[str, Any] | None = None,
+        token_refresher: Callable[[str], Awaitable[str]] | None = None,
         max_backoff: float | None = 30.0,
     ) -> None:
         self.endpoint_url = endpoint_url
         self.max_backoff = max_backoff
         self.token_loader = token_loader
+        self.token_refresher = token_refresher
         self.ssl_context = ssl_context
         self.proxy = proxy
         self.client_info = client_info or {}
@@ -153,6 +162,7 @@ class CallerSession:
         self._closing = False
         self._unopened_since: float | None = None
         self._last_error: BaseException | None = None
+        self._refused_token: str | None = None
 
     # ------------------------------------------------------------------------------- lifecycle
 
@@ -180,6 +190,9 @@ class CallerSession:
             if not pending.future.done():
                 pending.future.set_exception(SessionClosed("The session was closed."))
         self._pending.clear()
+        for topic in self._topics.values():
+            for queue in topic.queues:
+                queue.put_nowait(Closed())
         self._open.clear()
 
     @property
@@ -191,12 +204,22 @@ class CallerSession:
         """Wait until the session is open (a WELCOME was received)."""
         await asyncio.wait_for(self._open.wait(), timeout=timeout)
 
+    async def _load_token(self) -> str:
+        """The token to present: renewed when the server refused the last one, which the
+        loader would hand out until it expires."""
+        if self._refused_token is None or self.token_refresher is None:
+            return await self.token_loader()
+        token = await self.token_refresher(self._refused_token)
+        self._refused_token = None
+        return token
+
     async def _run(self) -> None:
         """Connect, and connect again whenever the socket drops, until closed."""
         attempt = 0
         while not self._closing:
+            token: str | None = None
             try:
-                token = await self.token_loader()
+                token = await self._load_token()
                 async with websockets.connect(
                     self.endpoint_url,
                     ssl=self.ssl_context
@@ -224,7 +247,9 @@ class CallerSession:
             except asyncio.CancelledError:
                 raise
             except ConnectionClosed as e:
+                self._last_error = e
                 if e.rcvd is not None and e.rcvd.code == CLOSE_UNAUTHORIZED:
+                    self._refused_token = token
                     logger.warning(
                         "The session's token was refused; trying a fresh one"
                     )
@@ -393,14 +418,23 @@ class CallerSession:
     async def watching(self, name: str) -> AsyncIterator[asyncio.Queue[TopicEvent]]:
         """Follow a topic while the block runs: its snapshot (a :class:`Resync`) then its
         items (:class:`Data`) arrive on the queue yielded. The first watcher of a topic makes
-        the server watch it; the last one to leave stops it."""
+        the server watch it, a later one makes it send the snapshot again (to all of them),
+        and the last one to leave stops it. A closed session says :class:`Closed`."""
         queue: asyncio.Queue[TopicEvent] = asyncio.Queue()
+        if self._closing:
+            queue.put_nowait(Closed())
         topic = self._topics.get(name)
         if topic is None:
             topic = _Topic()
             self._topics[name] = topic
             self._dropped.discard(name)
             self._send_soon({"type": "WATCH", "topic": name})
+        elif self.connected:
+            self._send_soon({"type": "UNWATCH", "topic": name})
+            self._send_soon({"type": "WATCH", "topic": name})
+        else:
+            # On WELCOME: the server would ignore a watch it still has.
+            self._dropped.add(name)
         topic.queues.add(queue)
         try:
             yield queue
@@ -423,6 +457,8 @@ class CallerSession:
             SessionClosed: The session was closed before an answer came.
             SessionUnavailable: The session could not be opened within ``max_backoff``.
         """
+        if self._closing:
+            raise SessionClosed("The session was closed.")
         if not self._open.is_set() and self._gave_up():
             raise self._unavailable()
         request = uuid.uuid4().hex

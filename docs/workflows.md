@@ -55,8 +55,13 @@ A dependency that only names another agent's states is fine on a plain action.
 | the agent of a **workflow** | the server | the workflow is **resumed** |
 | a **step** inside a workflow | the workflow's code | the step's call raises `AgentLost` |
 
-The server re-runs nothing on its own, except work that was never picked up: that is
-delivered again.
+Unless the caller says so, the server runs no plain task again, except work that was never
+picked up: that is delivered again.
+
+The caller can say otherwise for one call, with `on_lost`: `"FAIL"` (it ends lost, a
+workflow too), `"RESUME"` (a workflow goes on, as it does anyway) or `"RESTART"` (a plain task
+is run again from the start: that a repeat is fine is the caller's judgement). `max_resumes`
+bounds how often. A dependency's method takes both in `@policy(...)`.
 
 **LOST** is terminal: not failed, the fate is unknown. It is final, too: if the dead
 agent's outcome turns up later, it is kept as a `LATE_REPORT` event, but the task

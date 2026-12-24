@@ -4,10 +4,9 @@ Cancelling a call through any postman should send the cancel and then *await* th
 backend's CANCELLED confirmation before re-raising (bounded by ``cancel_timeout``),
 and — when ``escalate_to_interrupt`` is set — escalate to a forceful interrupt if the
 graceful cancel is not confirmed in time. These tests drive that machinery directly
-with hand-written test doubles (no mocks, no socket/GraphQL backend):
+with hand-written test doubles (no mocks, no socket backend; ``SessionPostman``'s are in
+``test_session_postman.py``):
 
-- ``GraphQLPostman``: a recording subclass overrides the ``acancel``/``ainterrupt``
-  send seams, and ``_confirm_cancellation`` is driven against a real ``asyncio.Queue``.
 - ``AgentPostman``: the full ``aassign`` is exercised over a ``MemoryAgentTransport`` and an
   ``asyncio.Task`` is cancelled, with confirmation mirrors fed back in.
 - ``remote.aiterate_raw``: a recording postman asserts both flags are threaded through.
@@ -25,13 +24,11 @@ from arkitekt_runtime.invoke import _aiterate_raw as aiterate_raw
 from arkitekt_runtime.local import MemoryAgentTransport
 from arkitekt_runtime.postmans.errors import RootOnlyAssignError
 from arkitekt_runtime.types import TaskEventKind
-from pydantic import PrivateAttr
-from rath.links.testing.direct_succeeding_link import DirectSucceedingLink
 
 from rekuest.agents.caller import AgentPostman
 from rekuest.api.schema import TaskEventChange
-from rekuest.client.postman import GraphQLPostman
-from rekuest.client.rath import RekuestRath
+from rekuest.client.session import CallerSession
+from rekuest.client.session_postman import SessionPostman
 
 # --------------------------------------------------------------------------- helpers
 
@@ -54,85 +51,6 @@ def _change(kind: TaskEventKind, task: str = "t1") -> TaskEventChange:
         kind=kind,
         createdAt=datetime.now(UTC),
     )
-
-
-# ---------------------------------------------------------------- GraphQLPostman tests
-
-
-class RecordingGraphQLPostman(GraphQLPostman):
-    """A ``GraphQLPostman`` that records cancel/interrupt sends instead of hitting GraphQL."""
-
-    _cancels: list[str] = PrivateAttr(default_factory=lambda: [])
-    _interrupts: list[str] = PrivateAttr(default_factory=lambda: [])
-
-    async def _send_cancel(self, task_id: str, timeout: float) -> None:
-        self._cancels.append(task_id)
-
-    async def _send_interrupt(self, task_id: str, timeout: float) -> None:
-        self._interrupts.append(task_id)
-
-
-def _graphql_postman() -> RecordingGraphQLPostman:
-    return RecordingGraphQLPostman(rath=RekuestRath(link=DirectSucceedingLink()))
-
-
-@pytest.mark.asyncio
-async def test_graphql_awaits_cancelled_before_returning() -> None:
-    """_confirm_cancellation sends the cancel and only returns once CANCELLED arrives."""
-    pm = _graphql_postman()
-    queue: asyncio.Queue[TaskEventChange] = asyncio.Queue()
-
-    confirm = asyncio.create_task(
-        pm._confirm_cancellation("t1", queue, escalate_to_interrupt=False, timeout=1.0)
-    )
-
-    # The cancel goes out immediately, but the coroutine must keep waiting for the
-    # CANCELLED confirmation before completing.
-    await _until(lambda: pm._cancels == ["t1"])
-    await asyncio.sleep(0)
-    assert not confirm.done(), "returned before the CANCELLED event was delivered"
-
-    queue.put_nowait(_change(TaskEventKind.CANCELLED))
-    await asyncio.wait_for(confirm, timeout=1.0)
-
-    assert pm._cancels == ["t1"]
-    assert pm._interrupts == []
-    assert queue.empty()
-
-
-@pytest.mark.asyncio
-async def test_graphql_escalates_to_interrupt_on_timeout() -> None:
-    """When CANCELLED never arrives and escalation is on, an interrupt is sent."""
-    pm = _graphql_postman()
-    queue: asyncio.Queue[TaskEventChange] = asyncio.Queue()
-
-    confirm = asyncio.create_task(
-        pm._confirm_cancellation("t1", queue, escalate_to_interrupt=True, timeout=0.05)
-    )
-
-    # Cancel goes out, times out (no CANCELLED), then escalates to interrupt.
-    await _until(lambda: pm._interrupts == ["t1"])
-    assert pm._cancels == ["t1"]
-
-    queue.put_nowait(_change(TaskEventKind.INTERRUPTED))
-    await asyncio.wait_for(confirm, timeout=1.0)
-
-
-@pytest.mark.asyncio
-async def test_graphql_no_escalation_when_disabled() -> None:
-    """Without escalation, a cancel timeout returns without sending an interrupt."""
-    pm = _graphql_postman()
-    queue: asyncio.Queue[TaskEventChange] = asyncio.Queue()
-
-    await asyncio.wait_for(
-        pm._confirm_cancellation(
-            "t1", queue, escalate_to_interrupt=False, timeout=0.05
-        ),
-        timeout=1.0,
-    )
-
-    assert pm._cancels == ["t1"]
-    assert pm._interrupts == []
 
 
 # ------------------------------------------------------------------ AgentPostman tests
@@ -307,7 +225,7 @@ async def test_remote_threads_cancel_params_to_postman() -> None:
     assert pm.calls == [(True, 2.5)]
 
 
-# ------------------------------------------------------- root-only GraphQL assign
+# ------------------------------------------------------- root-only session assign
 
 
 @pytest.mark.asyncio
@@ -316,44 +234,14 @@ async def test_remote_threads_cancel_params_to_postman() -> None:
     [{"parent": "t-parent"}, {"dependency": "dep-key"}, {"method": "run"}],
     ids=["parent", "dependency", "method"],
 )
-async def test_graphql_refuses_a_non_root_assign(non_root: dict[str, str]) -> None:
-    """The GraphQL mutation creates a root task, so a child call must be refused.
+async def test_a_session_refuses_a_non_root_assign(non_root: dict[str, str]) -> None:
+    """Dropping the parent would silently detach the child into an orphan root."""
 
-    Dropping the parent instead would silently detach the child into an orphan root —
-    a provenance bug that surfaces far from its cause. Calls from inside a task belong
-    on the agent socket, which is what ``AgentPostman`` originates over.
-    """
-    pm = _graphql_postman()
+    async def token() -> str:
+        return "token"
+
+    pm = SessionPostman(session=CallerSession("ws://nowhere/session", token))
 
     with pytest.raises(RootOnlyAssignError):
         async for _ in pm.aassign(**_call(**non_root)):
             pass
-
-
-@pytest.mark.asyncio
-async def test_a_failed_assign_leaves_no_queue_behind(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The reference's queue is registered before the mutation; a failure must drop it."""
-    from arkitekt_runtime.postmans.errors import PostmanException
-
-    from rekuest.client import postman as postman_module
-
-    class FailingGraphQL:
-        def __init__(self, rath: object) -> None:
-            pass
-
-        async def aassign(self, **kwargs: object) -> None:
-            raise RuntimeError("server said no")
-
-    monkeypatch.setattr(postman_module, "RekuestGraphQL", FailingGraphQL)
-    postman = _graphql_postman()
-    postman._lock = asyncio.Lock()
-    postman._watching = True
-    postman._received_something = True
-
-    with pytest.raises(PostmanException):
-        async for _ in postman.aassign(args={}, reference="ref-1", interface="noop"):
-            pass
-
-    assert postman._ass_update_queues == {}

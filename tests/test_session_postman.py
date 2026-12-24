@@ -18,7 +18,7 @@ from arkitekt_runtime.postmans.errors import PostmanException
 from arkitekt_runtime.types import TaskEventKind
 from websockets.asyncio.server import ServerConnection
 
-from rekuest.client.session import CallerSession
+from rekuest.client.session import CallerSession, SessionClosed
 from rekuest.client.session_postman import SessionPostman
 
 LIMITS = {"session_grace": 60, "ping_interval": 1, "replay_max": 500, "deadman_min": 15}
@@ -347,3 +347,92 @@ async def test_a_session_that_cannot_open_fails_its_calls_after_max_backoff() ->
     ) as session:
         with pytest.raises(SessionUnavailable, match="could not be opened"):
             await asyncio.wait_for(session.call({"type": "ASSIGN"}), timeout=10)
+
+
+def _starts(takt: FakeTakt) -> Callable[[dict[str, Any]], Awaitable[None]]:
+    """Answers an assign with task 7, and its watch with the task started."""
+
+    async def script(frame: dict[str, Any]) -> None:
+        if frame["type"] == "ASSIGN":
+            await takt.push(
+                {
+                    "type": "ASSIGNED",
+                    "pos": None,
+                    "request": frame["request"],
+                    "reference": "r",
+                    "task": "7",
+                    "created": True,
+                    "record": None,
+                }
+            )
+        elif frame["type"] == "WATCH":
+            await takt.push(
+                {
+                    "type": "RESYNC",
+                    "pos": None,
+                    "topic": "task:7",
+                    "reason": "new",
+                    "snapshot": {"task": None, "events": [event(1, "STARTED")]},
+                }
+            )
+        elif frame["type"] == "CANCEL":
+            await takt.push(
+                {
+                    "type": "ACCEPTED",
+                    "pos": None,
+                    "request": frame["request"],
+                    "result": {"task": "7"},
+                }
+            )
+
+    return script
+
+
+@pytest.mark.asyncio
+async def test_leaving_a_stream_before_its_end_cancels_the_task(takt: FakeTakt) -> None:
+    takt.on_frame = _starts(takt)
+    async with SessionPostman(session=CallerSession(takt.url, token)) as postman:
+        stream = postman.aassign(args={}, action="12", inquire_after=0)
+        async with contextlib.aclosing(stream):
+            async for _ in stream:
+                break
+    assert [frame["task"] for frame in takt.sent("CANCEL")] == ["7"]
+
+
+@pytest.mark.asyncio
+async def test_closing_the_session_ends_a_call_that_follows_its_task(
+    takt: FakeTakt,
+) -> None:
+    takt.on_frame = _starts(takt)
+    session = CallerSession(takt.url, token)
+    postman = SessionPostman(session=session)
+    started = asyncio.Event()
+
+    async def consume() -> None:
+        async for _ in postman.aassign(args={}, action="12", inquire_after=0):
+            started.set()
+
+    async with postman:
+        calling = asyncio.create_task(consume())
+        await asyncio.wait_for(started.wait(), timeout=3)
+    with pytest.raises(PostmanException, match="closed"):
+        await asyncio.wait_for(calling, timeout=3)
+    with pytest.raises(SessionClosed):
+        await asyncio.wait_for(session.call({"type": "INQUIRE"}), timeout=3)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_token_is_renewed(takt: FakeTakt) -> None:
+    refused: list[str] = []
+
+    async def renew(stale: str) -> str:
+        refused.append(stale)
+        return "renewed"
+
+    session = CallerSession(takt.url, token, token_refresher=renew)
+    async with session:
+        await session.wait_open(timeout=3)
+        await takt.connections[-1].close(4401, "token expired")
+        await until(lambda: len(takt.hellos) == 2, timeout=5)
+    assert refused == ["token"]
+    assert takt.hellos[-1]["token"] == "renewed"

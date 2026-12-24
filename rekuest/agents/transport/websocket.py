@@ -65,12 +65,9 @@ async def token_loader() -> str:
 # Close codes the backend uses (rekuest-protocol's ``close_codes``). The 3xxx codes
 # are protocol faults the backend attributes to *this* client; the 4xxx codes are
 # policy decisions about the agent.
-SERVER_RESTARTING_CODE = 1012
-HEARTBEAT_NOT_RESPONDED_CODE = 3001
 INVALID_JSON_CODE = 3002
 SCHEMA_MISMATCH_CODE = 3003
 BEFORE_REGISTRATION_CODE = 3004
-TRANSPORT_FAILED_CODE = 3005
 BLOCKED_CODE = 4003
 BUSY_CODE = 4004
 """Rejected: another connection is live for this agent and ``force`` was not set."""
@@ -155,7 +152,6 @@ class WebsocketAgentTransport(AgentTransport):
     pins a flat (non-exponential) delay, reproducing the old behaviour exactly."""
     allow_reconnect: bool | None = None
     """Deprecated. ``False`` is equivalent to ``ConnectionPolicy(max_retries=0)``."""
-    auto_connect: bool = True
     force: bool = False
     """If another connection is already registered for this agent, kick it and take over."""
     busy_grace: float = 45.0
@@ -374,7 +370,7 @@ class WebsocketAgentTransport(AgentTransport):
             if unreadable is not None:
                 self._in_queue.put_nowait(unreadable)
             return
-        logger.debug(f"<<<< {payload}")
+        logger.debug("<<<< %r", payload)
         if isinstance(payload.message, messages.Init):
             self._heard = True
 
@@ -787,27 +783,17 @@ class WebsocketAgentTransport(AgentTransport):
             queue.put_nowait(queued)
         return dropped
 
-    async def delayaction(self, action: messages.FromAgentMessage) -> None:
-        """Serialize and enqueue an outbound message for the sender task.
-
-        Messages are queued even when the caller is not writing directly to the
-        socket; the background sender started by ``areceive()`` flushes them in
-        order.
-        """
+    async def asend(self, message: messages.FromAgentMessage) -> None:
+        """Queue one message for the sender task, which sends them in order."""
         assert self._send_queue is not None, "Should be connected"
-        logger.debug(">>>>> Sending message %s", action.model_dump_json())
+        frame = message.model_dump_json()
+        logger.debug(">>>> %s", frame)
         # An answer the backend is waiting for with a deadline must not queue behind a
         # backlog of reports: a heartbeat answered late drops the connection, and the
         # backlog is then sent all over again.
-        urgent = isinstance(action, (messages.HeartbeatEvent, messages.InquiryAnswer))
+        urgent = isinstance(message, (messages.HeartbeatEvent, messages.InquiryAnswer))
         self._send_order = (self._send_order or 0) + 1
-        await self._send_queue.put(
-            (0 if urgent else 1, self._send_order, action.model_dump_json())
-        )
-
-    async def asend(self, message: messages.FromAgentMessage) -> None:
-        """Public send API used by the agent runtime to queue one message."""
-        await self.delayaction(message)
+        await self._send_queue.put((0 if urgent else 1, self._send_order, frame))
 
     async def aflush(self) -> None:
         """Wait for the sender task to put everything still queued on the wire.

@@ -2,9 +2,7 @@
 
 A call is an ``ASSIGN`` on the session, and its task's events are the session's
 ``task:<id>`` topic: numbered in commit order and resumed after a dropped connection, so
-nothing is missed and nothing comes twice. The GraphQL postman had to read a task's history
-whenever its feed might have dropped something; this one never has to.
-"""
+nothing is missed and nothing comes twice."""
 
 from __future__ import annotations
 
@@ -37,18 +35,39 @@ from pydantic import ConfigDict, Field
 from rekuest.api.schema import TaskEventChange
 from rekuest.client.session import (
     CallerSession,
+    Closed,
     Data,
     Refused,
     Resync,
     SessionClosed,
     SessionRefusal,
+    TopicEvent,
 )
-from rekuest.scalars import ActionHash
 
 logger = logging.getLogger(__name__)
 
 #: How long a call waits for the answer to a question about its task.
 INQUIRY_TIMEOUT = 10.0
+
+#: The events that end a task: any of them confirms a cancellation.
+TERMINAL_KINDS = frozenset(
+    {
+        TaskEventKind.COMPLETED,
+        TaskEventKind.FAILED,
+        TaskEventKind.CRITICAL,
+        TaskEventKind.CANCELLED,
+        TaskEventKind.INTERRUPTED,
+        TaskEventKind.LOST,
+        TaskEventKind.DENIED,
+    }
+)
+
+
+def _items(signal: Resync | Data) -> list[dict[str, Any]]:
+    """The task events a signal of the task's topic brings."""
+    if isinstance(signal, Resync):
+        return signal.snapshot.get("events", [])
+    return [signal.item]
 
 
 def event_of(item: dict[str, Any]) -> TaskEventChange:
@@ -138,12 +157,8 @@ class SessionPostman(KoiledModel):
         parent: ID | None = None,
         dependency: str | None = None,
         method: str | None = None,
-        action_hash: ActionHash | None = None,
         agent: ID | None = None,
-        interface: str | None = None,
-        resolution: ID | None = None,
         dependencies: Sequence[ResolvedDependencyInput] | None = None,
-        step: bool | None = None,
         escalate_to_interrupt: bool = False,
         cancel_timeout: float | None = None,
         call_key: str | None = None,
@@ -157,25 +172,23 @@ class SessionPostman(KoiledModel):
     ) -> AsyncGenerator[TaskEventChange, None]:
         """Originate a root task over the session and stream its events, in order.
 
-        See :meth:`rekuest.postmans.types.Postman.aassign`. ``call_key`` and ``prompt``
+        See :meth:`arkitekt_runtime.postmans.types.Postman.aassign`. ``call_key`` and ``prompt``
         belong to children and are unused for a root. ``deadman``: cancel the task once
         this client has been gone that many seconds (the dead man switch).
+
+        A stream left before the task ended cancels the task.
         """
         self._reject_non_root(parent, dependency, method)
         assign_input = AssignInput(
             action=action,
-            resolution=resolution,
             implementation=implementation,
             agent=agent,
-            action_hash=action_hash,
-            interface=interface,
             hooks=tuple(hooks) if hooks is not None else None,
             args=args,
             reference=reference or str(uuid.uuid4()),
             capture=capture,
             ephemeral=ephemeral or None,
             dependencies=tuple(dependencies) if dependencies is not None else None,
-            step=step,
             policy=policy,
             on_lost=on_lost,
             max_resumes=max_resumes,
@@ -220,60 +233,55 @@ class SessionPostman(KoiledModel):
 
         task_id = str(answer["task"])
         handed: set[str] = set()
+        ended = False
         ask_after = self.inquire_after if inquire_after is None else inquire_after
-        # Cancelled while its feed was still opening: the task is the server's already, so
-        # it is cancelled all the same.
-        confirmed = False
-        try:
-            async with self.session.watching(f"task:{task_id}") as feed:
-                try:
-                    loop = asyncio.get_running_loop()
-                    heard = loop.time()
-                    while True:
-                        wait = None
-                        if ask_after > 0:
-                            wait = max(heard + ask_after - loop.time(), 0.05)
-                        try:
-                            signal = await asyncio.wait_for(feed.get(), timeout=wait)
-                        except TimeoutError:
-                            # Silent for long enough to wonder: is its agent still on it? An
-                            # agent that is not has lost it; the server ends the task, and that
-                            # end arrives on the feed.
-                            await self._aask_about(task_id)
-                            heard = loop.time()
-                            continue
+        async with self.session.watching(f"task:{task_id}") as feed:
+            try:
+                loop = asyncio.get_running_loop()
+                heard = loop.time()
+                while True:
+                    wait = None
+                    if ask_after > 0:
+                        wait = max(heard + ask_after - loop.time(), 0.05)
+                    try:
+                        signal = await asyncio.wait_for(feed.get(), timeout=wait)
+                    except TimeoutError:
+                        # Silent for long enough to wonder: is its agent still on it? An
+                        # agent that is not has lost it; the server ends the task, and that
+                        # end arrives on the feed.
+                        await self._aask_about(task_id)
                         heard = loop.time()
-                        if isinstance(signal, Refused):
-                            raise PostmanException(
-                                f"Cannot follow task {task_id}: {signal.error}"
-                            )
-                        items = (
-                            signal.snapshot.get("events", [])
-                            if isinstance(signal, Resync)
-                            else [signal.item]
+                        continue
+                    heard = loop.time()
+                    if isinstance(signal, Closed):
+                        raise PostmanException(
+                            f"The session was closed while following task {task_id}"
                         )
-                        for item in items:
-                            event = event_of(item)
-                            if event.id in handed:
-                                continue
-                            handed.add(event.id)
-                            yield event
-                except asyncio.CancelledError:
-                    # Tell the server to cancel and await the CANCELLED confirmation (and, if
-                    # requested, escalate to an interrupt) before re-raising. Bounded by
-                    # `cancel_timeout`, so cancelling can never hang.
-                    confirmed = True
+                    if isinstance(signal, Refused):
+                        raise PostmanException(
+                            f"Cannot follow task {task_id}: {signal.error}"
+                        )
+                    for item in _items(signal):
+                        event = event_of(item)
+                        if event.id in handed:
+                            continue
+                        handed.add(event.id)
+                        ended = ended or event.kind in TERMINAL_KINDS
+                        yield event
+            except asyncio.CancelledError:
+                # Tell the server to cancel and await the task's end (and, if requested,
+                # escalate to an interrupt) before re-raising. Bounded by `cancel_timeout`,
+                # so cancelling can never hang.
+                if not ended:
                     await self._confirm_cancellation(
                         task_id, feed, escalate_to_interrupt, timeout
                     )
-                    raise
-        except asyncio.CancelledError:
-            if not confirmed:
-                async with self.session.watching(f"task:{task_id}") as feed:
-                    await self._confirm_cancellation(
-                        task_id, feed, escalate_to_interrupt, timeout
-                    )
-            raise
+                raise
+            except GeneratorExit:
+                # Whoever iterated left before the end: nobody waits for the task any more.
+                if not ended:
+                    await self._control("CANCEL", task_id, timeout)
+                raise
 
     async def _assigned_despite_cancel(
         self, assigning: asyncio.Future[dict[str, Any]], timeout: float
@@ -316,34 +324,24 @@ class SessionPostman(KoiledModel):
     async def _confirm_cancellation(
         self,
         task_id: str,
-        feed: asyncio.Queue[Resync | Data | Refused],
+        feed: asyncio.Queue[TopicEvent],
         escalate_to_interrupt: bool,
         timeout: float,
     ) -> None:
-        """Cancel a task and await its CANCELLED (or escalated INTERRUPTED) event."""
+        """Cancel a task and await its end, escalating to an interrupt if asked to."""
         await self._control("CANCEL", task_id, timeout)
-        if await self._await_kind(feed, {TaskEventKind.CANCELLED}, timeout):
+        if await self._await_end(feed, timeout):
             return
         if not escalate_to_interrupt:
-            logger.warning(
-                "Timed out awaiting CANCELLED confirmation for task %s", task_id
-            )
+            logger.warning("Timed out awaiting the end of cancelled task %s", task_id)
             return
         await self._control("INTERRUPT", task_id, timeout)
-        if not await self._await_kind(
-            feed, {TaskEventKind.INTERRUPTED, TaskEventKind.CANCELLED}, timeout
-        ):
-            logger.warning(
-                "Timed out awaiting INTERRUPTED confirmation for task %s", task_id
-            )
+        if not await self._await_end(feed, timeout):
+            logger.warning("Timed out awaiting the end of interrupted task %s", task_id)
 
     @staticmethod
-    async def _await_kind(
-        feed: asyncio.Queue[Resync | Data | Refused],
-        kinds: set[TaskEventKind],
-        timeout: float,
-    ) -> bool:
-        """Drain ``feed`` until an event of one of ``kinds`` arrives; bounded by ``timeout``."""
+    async def _await_end(feed: asyncio.Queue[TopicEvent], timeout: float) -> bool:
+        """Drain ``feed`` until an event that ends the task arrives; bounded by ``timeout``."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         while (remaining := deadline - loop.time()) > 0:
@@ -351,13 +349,8 @@ class SessionPostman(KoiledModel):
                 signal = await asyncio.wait_for(feed.get(), timeout=remaining)
             except TimeoutError:
                 return False
-            if isinstance(signal, Refused):
+            if isinstance(signal, Refused | Closed):
                 return False
-            items = (
-                signal.snapshot.get("events", [])
-                if isinstance(signal, Resync)
-                else [signal.item]
-            )
-            if any(TaskEventKind(item["kind"]) in kinds for item in items):
+            if any(item["kind"] in TERMINAL_KINDS for item in _items(signal)):
                 return True
         return False
