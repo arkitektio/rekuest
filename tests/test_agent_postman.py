@@ -489,7 +489,7 @@ async def test_a_child_found_again_goes_by_what_follows_the_answer() -> None:
     pm.handle_execution_event(end)
     pm.handle_assign_response(
         messages.AssignResponse(
-            request=req.id, reference=req.reference, task="t1", created=False
+            request=req.id, reference="ref-1", task="t1", created=False
         )
     )
     pm.handle_execution_event(result)
