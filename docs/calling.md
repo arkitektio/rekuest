@@ -283,6 +283,20 @@ from rekuest import Bind
 rekuest.call(load, bind={"bench": Bind(bench, slots={"left": "tray_a"})})
 ```
 
+The same goes for its actions and their arguments. Here the workflow calls
+`microscope.acquire(exposure=20)`, and this microscope calls it `snap(exposure_ms=20)`:
+
+```python
+other_scope = Bind(
+    scope,
+    actions={"acquire": "snap"},
+    args={"acquire": {"exposure": "exposure_ms"}},
+)
+rekuest.call(image_slide, bind={"microscope": other_scope})
+```
+
+Only the name changes, the value goes over as it is. Make sure both mean the same unit.
+
 ### Running unattended: `policy`
 
 When a workflow calls other apps, each of those calls waits until a person approves it. In a

@@ -155,8 +155,8 @@ locally-patched action, …).
 
 In the form this is **Loosen**, at the end of the list. It shows every app whose actions take and
 return what you demand, whatever they are called. After you pick one, the form asks what each name
-means on it: your `acquire` is its `snap`. The arguments still have to have the same names, those
-cannot be mapped.
+means on it: your `acquire` is its `snap`, your `exposure` its `exposure_ms`. In code you do the
+same with [`Bind`](./calling.md#choosing-what-a-workflow-uses-bind).
 
 ### Optional slots
 
