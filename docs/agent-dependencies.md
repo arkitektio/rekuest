@@ -153,6 +153,11 @@ useful as guidance without turning them into a hard allow-list that would break
 legitimate substitutions (a different vendor's camera, a fork of an app, a
 locally-patched action, …).
 
+In the form this is **Loosen**, at the end of the list. It shows every app whose actions take and
+return what you demand, whatever they are called. After you pick one, the form asks what each name
+means on it: your `acquire` is its `snap`. The arguments still have to have the same names, those
+cannot be mapped.
+
 ### Optional slots
 
 Beyond the assign-time freedom above, a slot can be declared **optional** so a
