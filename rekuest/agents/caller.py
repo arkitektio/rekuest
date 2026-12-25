@@ -668,6 +668,11 @@ class AgentPostman:
                 self._orphan_by_task.pop(task, None)
             return
         if task and not message.error:
+            if not message.created:
+                # A child found again: the backend sends all its events behind this answer.
+                # Those before it may lack what came when nobody waited here, and an end
+                # among them would end the call without its result.
+                self._orphan_by_task.pop(task, None)
             # Pre-create the queue so events that raced ahead of this response are not
             # lost (the awaiting flow reuses the same queue via setdefault).
             self._ensure_queue(task)

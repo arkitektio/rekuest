@@ -469,6 +469,37 @@ async def test_a_replayed_event_that_also_arrives_live_is_delivered_once() -> No
 
 
 @pytest.mark.asyncio
+async def test_a_child_found_again_goes_by_what_follows_the_answer() -> None:
+    """Its result came when nobody waited yet and was dropped: the end alone, come before the
+    answer, does not end the call without it."""
+    sink = MemoryAgentTransport()
+    pm = AgentPostman(sink)
+    out: list[CallerTaskEvent] = []
+    result = messages.YieldEvent(task="t1", event="e1", returns={"0": 5})
+    end = messages.CompletedEvent(task="t1", event="e2")
+
+    async def run() -> None:
+        async for ev in pm.aassign(**_call(parent="p", action="a1")):
+            out.append(ev)
+
+    pm.handle_execution_event(result)
+    task = asyncio.create_task(run())
+    await _until(lambda: sink.sent)
+    req = _last_request(sink)
+    pm.handle_execution_event(end)
+    pm.handle_assign_response(
+        messages.AssignResponse(
+            request=req.id, reference=req.reference, task="t1", created=False
+        )
+    )
+    pm.handle_execution_event(result)
+    pm.handle_execution_event(end)
+    await asyncio.wait_for(task, timeout=1.0)
+
+    assert [e.kind for e in out] == [TaskEventKind.YIELD, TaskEventKind.COMPLETED]
+
+
+@pytest.mark.asyncio
 async def test_a_parent_that_ended_is_forgotten() -> None:
     sink = MemoryAgentTransport()
     pm = AgentPostman(sink)
