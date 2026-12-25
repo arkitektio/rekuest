@@ -237,53 +237,64 @@ class SessionPostman(KoiledModel):
         handed: set[str] = set()
         ended = False
         ask_after = self.inquire_after if inquire_after is None else inquire_after
-        async with self.session.watching(f"task:{task_id}") as feed:
-            try:
-                loop = asyncio.get_running_loop()
-                heard = loop.time()
-                while True:
-                    wait = None
-                    if ask_after > 0:
-                        wait = max(heard + ask_after - loop.time(), 0.05)
-                    try:
-                        signal = await asyncio.wait_for(feed.get(), timeout=wait)
-                    except TimeoutError:
-                        # Silent for long enough to wonder: is its agent still on it? An
-                        # agent that is not has lost it; the server ends the task, and that
-                        # end arrives on the feed.
-                        await self._aask_about(task_id)
-                        heard = loop.time()
-                        continue
+        following = False
+        try:
+            async with self.session.watching(f"task:{task_id}") as feed:
+                following = True
+                try:
+                    loop = asyncio.get_running_loop()
                     heard = loop.time()
-                    if isinstance(signal, Closed):
-                        raise PostmanException(
-                            f"The session was closed while following task {task_id}"
-                        )
-                    if isinstance(signal, Refused):
-                        raise PostmanException(
-                            f"Cannot follow task {task_id}: {signal.error}"
-                        )
-                    for item in _items(signal):
-                        event = event_of(item)
-                        if event.id in handed:
+                    while True:
+                        wait = None
+                        if ask_after > 0:
+                            wait = max(heard + ask_after - loop.time(), 0.05)
+                        try:
+                            signal = await asyncio.wait_for(feed.get(), timeout=wait)
+                        except TimeoutError:
+                            # Silent for long enough to wonder: is its agent still on it? An
+                            # agent that is not has lost it; the server ends the task, and that
+                            # end arrives on the feed.
+                            await self._aask_about(task_id)
+                            heard = loop.time()
                             continue
-                        handed.add(event.id)
-                        ended = ended or event.kind in TERMINAL_KINDS
-                        yield event
-            except asyncio.CancelledError:
-                # Tell the server to cancel and await the task's end (and, if requested,
-                # escalate to an interrupt) before re-raising. Bounded by `cancel_timeout`,
-                # so cancelling can never hang.
-                if not ended:
+                        heard = loop.time()
+                        if isinstance(signal, Closed):
+                            raise PostmanException(
+                                f"The session was closed while following task {task_id}"
+                            )
+                        if isinstance(signal, Refused):
+                            raise PostmanException(
+                                f"Cannot follow task {task_id}: {signal.error}"
+                            )
+                        for item in _items(signal):
+                            event = event_of(item)
+                            if event.id in handed:
+                                continue
+                            handed.add(event.id)
+                            ended = ended or event.kind in TERMINAL_KINDS
+                            yield event
+                except asyncio.CancelledError:
+                    # Tell the server to cancel and await the task's end (and, if requested,
+                    # escalate to an interrupt) before re-raising. Bounded by `cancel_timeout`,
+                    # so cancelling can never hang.
+                    if not ended:
+                        await self._confirm_cancellation(
+                            task_id, feed, escalate_to_interrupt, timeout
+                        )
+                    raise
+                except GeneratorExit:
+                    # Whoever iterated left before the end: nobody waits for the task any more.
+                    if not ended:
+                        await self._control("CANCEL", task_id, timeout)
+                    raise
+        except asyncio.CancelledError:
+            # Cancelled while its feed was opening: the server holds the task already.
+            if not following:
+                async with self.session.watching(f"task:{task_id}") as feed:
                     await self._confirm_cancellation(
                         task_id, feed, escalate_to_interrupt, timeout
                     )
-                raise
-            except GeneratorExit:
-                # Whoever iterated left before the end: nobody waits for the task any more.
-                if not ended:
-                    await self._control("CANCEL", task_id, timeout)
-                raise
+            raise
 
     async def _assigned_despite_cancel(
         self, assigning: asyncio.Future[dict[str, Any]], timeout: float

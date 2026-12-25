@@ -1,4 +1,4 @@
-"""Integration tests for piping a *memory structure* between calls.
+"""Integration tests for handing a *memory structure* from one call to the next.
 
 Each test stands up its **own** ``Rekuest`` with a **fresh** ``AppRegistry``
 (via :func:`build_fresh_rekuest`) against the shared, already-running deployment,
@@ -11,16 +11,18 @@ A **memory structure** is any object the structure registry cannot serialise
 serialised onto the wire, it is parked on the agent's shelve and only an opaque
 reference (a *memory drawer* id, wrapped as ``{"__identifier", "object"}`` on
 the wire and exposed client-side as the bare id) travels between server and
-client. Piping that
-reference from one call's output into the next call's input therefore makes the
-second call resolve the *same* live object the first call produced -- which is
-the whole point of these tests.
+client. The object lives as long as the workflow it was made in: within one,
+piping that reference from one call's output into the next call's input makes the
+second call resolve the *same* live object the first call produced. A call made
+on its own is its own workflow, and what it made is gone when it ends.
 """
 
 import asyncio
+from typing import Protocol
 
 import pytest
 from arkitekt_runtime.types import TaskPolicy
+from arkitekt_spec.declare.errors import ObjectGone
 from dokker import Deployment
 
 from .conftest import CONNECT_TIMEOUT, build_fresh_rekuest
@@ -53,8 +55,10 @@ def _drawer(reference: object) -> str:
 
 @pytest.mark.integration
 @pytest.mark.asyncio(loop_scope="session")
-async def test_pipe_memory_structure_between_calls(deployment: Deployment) -> None:
-    """Output of one call is piped into another, resolving the live instance."""
+async def test_what_a_call_on_its_own_made_is_gone_when_it_ends(
+    deployment: Deployment,
+) -> None:
+    """A later call that is handed it is told so, instead of finding another object."""
 
     app = build_fresh_rekuest(deployment, token="standalone_token")
     # Memory structures are asked for now, never inferred from a signature.
@@ -80,9 +84,8 @@ async def test_pipe_memory_structure_between_calls(deployment: Deployment) -> No
         reference = await app.acall(make_impl, size=5)
 
         count_impl = await app.amy_implementation_at("count_pixels")
-        result = await app.acall(count_impl, image=_drawer(reference))
-
-        assert result == 5, f"Expected the piped image to have 5 pixels, got {result}"
+        with pytest.raises(ObjectGone):
+            await app.acall(count_impl, image=_drawer(reference))
 
         task.cancel()
         try:
@@ -94,12 +97,11 @@ async def test_pipe_memory_structure_between_calls(deployment: Deployment) -> No
 @pytest.mark.integration
 @pytest.mark.asyncio(loop_scope="session")
 async def test_three_stage_memory_pipeline(deployment: Deployment) -> None:
-    """Chain three calls, threading memory structures all the way through."""
-
-    app = build_fresh_rekuest(deployment, token="standalone_token")
+    """A workflow chains three calls, threading memory structures all the way through."""
+    provider = build_fresh_rekuest(deployment, token="atest_token")
     # Memory structures are asked for now, never inferred from a signature.
-    app.register_memory_structure(Image)
-    app.register_memory_structure(Mask)
+    provider.register_memory_structure(Image)
+    provider.register_memory_structure(Mask)
 
     def make_image(size: int) -> Image:
         """Create an in-memory image."""
@@ -113,31 +115,52 @@ async def test_three_stage_memory_pipeline(deployment: Deployment) -> None:
         """Measure the area of a mask received from a previous call."""
         return mask.area
 
-    app.register(make_image)
-    app.register(threshold_image)
-    app.register(measure_mask)
+    provider.register(make_image)
+    provider.register(threshold_image)
+    provider.register(measure_mask)
 
-    async with app as app:
-        await app.aconnect(timeout=CONNECT_TIMEOUT)
-        task = asyncio.create_task(app.aloop())
+    workflow_app = build_fresh_rekuest(deployment, token="workflow_token")
+    workflow_app.register_memory_structure(Image)
+    workflow_app.register_memory_structure(Mask)
 
-        make_impl = await app.amy_implementation_at("make_image")
-        image_ref = await app.acall(make_impl, size=10)
+    @workflow_app.declare(app="atest", auto_resolvable=True, min=1)
+    class Segmenter(Protocol):
+        def make_image(self, size: int) -> Image:
+            """Create an in-memory image."""
+            ...
 
-        threshold_impl = await app.amy_implementation_at("threshold_image")
-        mask_ref = await app.acall(threshold_impl, image=_drawer(image_ref), at=4)
+        def threshold_image(self, image: Image, at: int) -> Mask:
+            """Derive an in-memory mask from an image."""
+            ...
 
-        measure_impl = await app.amy_implementation_at("measure_mask")
-        area = await app.acall(measure_impl, mask=_drawer(mask_ref))
+        def measure_mask(self, mask: Mask) -> int:
+            """Measure the area of a mask received from a previous call."""
+            ...
+
+    def segment(atest: Segmenter, size: int) -> int:
+        """Make an image, threshold it and measure the mask, all on the provider."""
+        return atest.measure_mask(atest.threshold_image(atest.make_image(size), 4))
+
+    workflow_app.register_workflow(segment)
+
+    async with provider as provider, workflow_app as workflow_app:
+        await provider.aconnect(timeout=CONNECT_TIMEOUT)
+        provider_task = asyncio.create_task(provider.aloop())
+        await workflow_app.aconnect(timeout=CONNECT_TIMEOUT)
+        workflow_task = asyncio.create_task(workflow_app.aloop())
+
+        impl = await workflow_app.amy_implementation_at("segment")
+        area = await workflow_app.acall(impl, policy=TaskPolicy.AUTO, size=10)
 
         # pixels 4..9 are >= 4 -> area 6, computed on the real piped objects.
         assert area == 6, f"Expected mask area 6, got {area}"
 
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        for task in (provider_task, workflow_task):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 @pytest.mark.integration
@@ -179,8 +202,6 @@ async def test_memory_structure_round_trips_through_dependency(
     actor-side serialisation path (``acall_dependency``), which must speak the
     same ``{"__identifier", "object"}`` envelope as the client path.
     """
-    from typing import Protocol
-
     provider = build_fresh_rekuest(deployment, token="atest_token")
     provider.register_memory_structure(Image)
     provider.register_memory_structure(Mask)
